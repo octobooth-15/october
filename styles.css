@@ -344,3 +344,29 @@ tbody tr.clickable:hover { background: #1c232c; }
 .technique.yara { color: #f29ca2; }
 .strings { margin: 0; padding: 10px 12px; background: #0d1117; border: 1px solid var(--line-soft); border-radius: 6px; font-size: 11px; color: #c9d1d9; white-space: pre-wrap; word-break: break-all; }
 @media (max-width: 1100px) { .analysis-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Endpoint enrollment */
+#add-endpoint { display: inline-flex; align-items: center; gap: 6px; }
+#add-endpoint .icon { width: 14px; height: 14px; }
+.stepper { list-style: none; display: flex; gap: 8px; margin: 0 0 18px; padding: 0; }
+.stepper li { flex: 1; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
+.stepper li span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); font-size: 11px; flex-shrink: 0; }
+.stepper li span .icon { width: 12px; height: 12px; }
+.stepper li.active { color: var(--text); border-color: #83b4e8; }
+.stepper li.active span { border-color: #83b4e8; color: #83b4e8; }
+.stepper li.complete { color: #7ee2a8; border-color: #2e5b3a; }
+.stepper li.complete span { border-color: #2e5b3a; background: #12261a; }
+.enroll-form { display: flex; flex-direction: column; gap: 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.field > span { font-weight: 600; }
+.field .text-input, .field .select { width: 100%; }
+.field small { color: var(--muted); font-size: 11px; }
+.field small.field-error { color: #f29ca2; }
+.field input[aria-invalid="true"] { border-color: var(--red); }
+.install-cmd { margin-bottom: 12px; }
+.pulse { animation: pulse 1.2s ease-in-out infinite alternate; }
+@keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
+.enroll-success { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #2e5b3a; background: #12261a; border-radius: 6px; margin-bottom: 14px; }
+.enroll-success > .icon { width: 20px; height: 20px; color: var(--green); flex-shrink: 0; }
+.enroll-success p { margin: 2px 0 0; }

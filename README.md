@@ -12,6 +12,8 @@ The **Malware sandbox** tab lets you pick any endpoint and file path (or a sugge
 
 Clicking any endpoint opens a Grafana-style **device dashboard** (`#endpoints/EP-002`, for example). It shows a health score; stat panels with sparklines for CPU usage, clock speed, temperature, memory, and storage; time-series panels with thresholds and last/max/mean legends; storage volume gauges; and a searchable, level-filterable log table. A 1h/6h/24h/48h range selector and a Live/Paused toggle (simulated 5-second updates) are included. Offline endpoints show their last-reported data. All telemetry and logs are generated from a seeded pseudo-random source and are fictional.
 
+**Add endpoint** on the Endpoints page opens a three-step enrollment drawer: enter a unique device name, user, OS, and group; copy the generated one-time token and OS-specific install command; then simulate the agent check-in. The new endpoint appears in the inventory, sandbox, and activity feed, and its dashboard starts collecting baseline telemetry. The installer, token, and check-in are fictional; nothing is downloaded or contacted.
+
 There is no desktop client, detection engine, authentication, backend API, real monitoring, notification delivery, or device command functionality. The interface does not connect to real endpoints or security services.
 
 ## License

@@ -81,7 +81,8 @@ const state = {
   alertSearch: "", alertSeverity: "All severities", alertStatus: "All statuses",
   sandboxEndpoint: "EP-002", sandboxPath: "",
   deviceRange: "6", live: true, logSearch: "", logLevel: "All levels",
-  drawer: null
+  drawer: null,
+  enroll: null
 };
 const routes = ["overview", "endpoints", "alerts", "policies", "sandbox", "settings"];
 const main = document.querySelector("#main-content");
@@ -191,7 +192,7 @@ function endpointsView() {
   const query = state.endpointSearch.trim().toLowerCase();
   const filtered = endpoints.filter(endpoint => [endpoint.name, endpoint.user, endpoint.group, endpoint.os, endpoint.id].some(value => value.toLowerCase().includes(query)) && (state.endpointStatus === "All statuses" || endpoint.status === state.endpointStatus) && (state.endpointOs === "All operating systems" || endpoint.os.startsWith(state.endpointOs)));
   const rows = filtered.length ? filtered.map(endpoint => `<tr class="clickable" tabindex="0" role="button" data-endpoint="${endpoint.id}" aria-label="View endpoint ${escapeHtml(endpoint.name)}"><td><span class="cell-primary">${escapeHtml(endpoint.name)}</span><span class="cell-secondary">${endpoint.id}</span></td><td>${escapeHtml(endpoint.user)}</td><td>${escapeHtml(endpoint.os)}</td><td>${escapeHtml(endpoint.group)}</td><td>${badge(endpoint.status)}</td><td>${formatTime(endpoint.seen)}</td></tr>`).join("") : `<tr><td colspan="6">${empty("Try adjusting your search or filters.")}</td></tr>`;
-  return `${heading("Asset inventory", "Endpoints", "View and manage the devices in your environment.")}
+  return `${heading("Asset inventory", "Endpoints", "View and manage the devices in your environment.", `<button class="button primary" id="add-endpoint" type="button">${icon("plus")} Add endpoint</button>`)}
     <div class="metrics compact-metrics">${metric("Total endpoints", endpoints.length, "Managed devices", "monitor")}${metric("Healthy", endpoints.filter(item => item.status === "Healthy").length, `<span class="good">Reporting normally</span>`, "check")}${metric("Needs attention", endpoints.filter(item => item.status === "At risk" || item.status === "Isolated").length, `<span class="warning">At risk or isolated</span>`, "alert")}${metric("Offline", endpoints.filter(item => item.status === "Offline").length, "Not currently reporting", "clock")}</div>
     ${section("Endpoint inventory", "All devices in your workspace")}
     <div class="panel"><div class="toolbar">${search("endpoint-search", "Search endpoints", state.endpointSearch, "Search endpoints, users, or groups...")}<span class="toolbar-spacer"></span>${select("endpoint-status", "Filter endpoints by status", ["All statuses", "Healthy", "At risk", "Isolated", "Offline"], state.endpointStatus)}${select("endpoint-os", "Filter endpoints by operating system", ["All operating systems", "macOS", "Windows", "Ubuntu"], state.endpointOs)}</div>
@@ -359,6 +360,7 @@ function timeSeries({ series, start, end, range, unit, max, decimals = 0, thresh
   const xLabels = [0, .25, .5, .75, 1].map(fraction => `<text x="${L + (W - L - R) * fraction}" y="${H - 6}" text-anchor="${fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}">${timeLabel(start + (end - start) * fraction, range)}</text>`).join("");
   const thresholdLines = thresholds.filter(item => item.value <= top).map(item => `<line x1="${L}" x2="${W - R}" y1="${y(item.value)}" y2="${y(item.value)}" stroke="${item.color}" stroke-dasharray="6 4" stroke-width="1" opacity=".7"></line>`).join("");
   const lines = series.map(item => segments(item.values, x, y).map(points => {
+    if (points.length === 1) return `<circle cx="${points[0][0]}" cy="${points[0][1]}" r="3" fill="${item.color}"></circle>`;
     const path = points.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
     const area = `${points[0][0]},${H - B} ${path} ${points[points.length - 1][0]},${H - B}`;
     return `<polygon points="${area}" fill="${item.color}" opacity=".1"></polygon><polyline class="line" points="${path}" stroke="${item.color}"></polyline>`;
@@ -432,6 +434,7 @@ function endpointDetailView(id) {
       <button class="button live-button${live ? " on" : ""}" id="live-toggle" type="button" aria-pressed="${live}"${offline ? " disabled" : ""}><span class="status-dot ${live ? "green" : "gray"}"></span>${offline ? "Offline" : live ? "Live · 5s" : "Paused"}</button>
       <button class="button ${endpoint.status === "Isolated" ? "" : "danger"}" data-action="isolate" data-id="${endpoint.id}">${endpoint.status === "Isolated" ? "Release (simulated)" : "Isolate (simulated)"}</button>`)}
     <div class="hw-strip"><span><small>Processor</small>${escapeHtml(hw.cpu)}</span><span><small>Cores</small>${hw.cores}</span><span><small>Base / boost</small>${hw.base.toFixed(1)} / ${hw.boost.toFixed(2)} GHz</span><span><small>Memory</small>${hw.ram} GB</span><span><small>Agent</small>v${endpoint.version}</span><span><small>Last seen</small>${formatTime(endpoint.seen)}</span><span><small>Open alerts</small>${openAlerts.length ? `<a class="link-button" href="#alerts">${openAlerts.length} open</a>` : "0"}</span></div>
+    ${endpoint.enrolled && points.length < 12 ? `<div class="info-callout sandbox-banner">${icon("clock")} Enrolled ${formatTime(endpoint.enrolled)}. Collecting baseline telemetry — the agent reports every 5 seconds and charts fill in minute by minute (simulated).</div>` : ""}
     ${offline ? `<div class="info-callout warning-callout">${icon("alert")} This endpoint is offline. Showing the last telemetry reported ${formatTime(endpoint.seen)}; live updates are unavailable.</div>` : ""}
     <div class="stat-grid">
       ${statPanel("Health score", health == null ? "—" : health, health == null ? "#8b949e" : health >= 80 ? COLORS.green : health >= 60 ? COLORS.yellow : COLORS.red, health == null ? "Unknown while offline" : health >= 80 ? "Good" : health >= 60 ? "Degraded" : "Critical")}
@@ -596,6 +599,7 @@ function render() {
   main.innerHTML = deviceId ? endpointDetailView(deviceId) : analysisId ? analysisView(analysisId) : ({ overview, endpoints: endpointsView, alerts: alertsView, policies: policiesView, sandbox: sandboxView, settings: settingsView })[current]();
 }
 function details(type, id) {
+  if (type === "enroll") return enrollDrawer();
   if (type === "sample") {
     const sample = samples.find(item => item.id === id);
     if (!sample) return "";
@@ -652,6 +656,107 @@ function refreshPreservingFocus() {
     if (caret != null) element.setSelectionRange(caret, caret);
   }
 }
+const osOptions = ["Windows 11", "macOS 14.5", "Ubuntu 22.04"];
+const groupOptions = ["Engineering", "Finance", "Design", "Infrastructure", "Sales", "Operations"];
+const hardwareTemplates = {
+  Windows: { cpu: "Intel Core Ultra 7 155U", cores: 12, base: 1.7, boost: 4.8, ram: 16, idleTemp: 40, cpuMean: 22, memMean: 48, netMean: 14, volumes: [{ name: "C:", total: 512, used: 96 }] },
+  macOS: { cpu: "Apple M3", cores: 8, base: 3.2, boost: 4.05, ram: 16, idleTemp: 34, cpuMean: 20, memMean: 52, netMean: 16, volumes: [{ name: "Macintosh HD", total: 512, used: 74 }] },
+  Ubuntu: { cpu: "AMD EPYC 7313P", cores: 16, base: 3.0, boost: 3.7, ram: 64, idleTemp: 42, cpuMean: 35, memMean: 40, netMean: 60, volumes: [{ name: "/", total: 200, used: 22 }, { name: "/var", total: 500, used: 41 }] }
+};
+const installCommand = (os, token) => os.startsWith("Windows")
+  ? `msiexec /i OctoberAgent-2.4.1.msi /qn ENROLL_TOKEN=${token}`
+  : os.startsWith("macOS")
+    ? `sudo installer -pkg OctoberAgent-2.4.1.pkg -target / && sudo octoberctl enroll --token ${token}`
+    : `sudo dpkg -i october-agent_2.4.1_amd64.deb && sudo octoberctl enroll --token ${token}`;
+function enrollDrawer() {
+  const e = state.enroll;
+  const steps = ["Device details", "Install agent", "Verify check-in"];
+  const current = { details: 0, install: 1, waiting: 2, done: 2 }[e.step];
+  const stepper = `<ol class="stepper">${steps.map((label, index) => `<li class="${index < current || e.step === "done" ? "complete" : index === current ? "active" : ""}"><span>${index < current || e.step === "done" ? icon("check") : index + 1}</span>${label}</li>`).join("")}</ol>`;
+  const head = `<div class="drawer-head"><div><p class="eyebrow">Enroll endpoint</p><h2 id="drawer-title">Add a new endpoint</h2></div><button class="icon-button" data-close-drawer aria-label="Close add endpoint">${icon("close")}</button></div>`;
+  let body = "";
+  if (e.step === "details") {
+    body = `<form id="enroll-form" class="enroll-form" novalidate>
+      <label class="field"><span>Device name</span><input class="text-input" id="enroll-name" name="name" value="${escapeHtml(e.name)}" placeholder="ACME-WIN-071" autocomplete="off" aria-describedby="enroll-hint" ${e.error ? 'aria-invalid="true"' : ""}><small id="enroll-hint" class="${e.error ? "field-error" : ""}">${e.error ? escapeHtml(e.error) : "3–30 letters, numbers, or hyphens. Must be unique."}</small></label>
+      <label class="field"><span>Assigned user</span><input class="text-input" id="enroll-user" name="user" value="${escapeHtml(e.user)}" placeholder="Optional — e.g. Jordan Davis" autocomplete="off"></label>
+      <label class="field"><span>Operating system</span><select class="select" id="enroll-os" name="os">${options(osOptions, e.os)}</select></label>
+      <label class="field"><span>Group</span><select class="select" id="enroll-group" name="group">${options(groupOptions, e.group)}</select></label>
+      <p class="muted-text">The group determines which policy is applied after enrollment.</p>
+      <div class="drawer-actions"><button class="button primary" type="submit">Generate enrollment token ${icon("arrow")}</button><button class="button" type="button" data-close-drawer>Cancel</button></div>
+    </form>`;
+  } else if (e.step === "install") {
+    body = `<p>Run this on <strong>${escapeHtml(e.name)}</strong> with administrator privileges. The token expires in 24 hours and can be used once.</p>
+      <dl class="detail-list"><div><dt>Enrollment token</dt><dd class="mono">${e.token}</dd></div><div><dt>Group / policy</dt><dd>${escapeHtml(e.group)} · Standard protection</dd></div><div><dt>Agent version</dt><dd>2.4.1</dd></div></dl>
+      <h3>Install command · ${escapeHtml(e.os)}</h3><pre class="strings install-cmd" id="install-cmd">${escapeHtml(installCommand(e.os, e.token))}</pre>
+      <div class="drawer-actions"><button class="button" type="button" data-enroll="copy">Copy command</button><button class="button" type="button" data-enroll="download">Download installer (simulated)</button></div>
+      <div class="info-callout drawer-note">Fictional package and token. Nothing is downloaded and no device is contacted.</div>
+      <div class="drawer-actions"><button class="button primary" type="button" data-enroll="checkin">Simulate agent check-in</button><button class="button" type="button" data-enroll="back">Back</button></div>`;
+  } else if (e.step === "waiting") {
+    body = `<p>Waiting for <strong>${escapeHtml(e.name)}</strong> to check in…</p><div class="score-meter"><div class="score-meter-fill progress pulse" style="width:60%"></div></div><p class="muted-text">Agent installed · verifying token · applying policy (simulated)</p>`;
+  } else {
+    const endpoint = endpointById(e.endpointId);
+    body = `<div class="enroll-success">${icon("check")}<div><strong>${escapeHtml(endpoint.name)} enrolled</strong><p class="muted-text">Assigned ${endpoint.id} · ${escapeHtml(endpoint.group)} · policy applied</p></div></div>
+      <dl class="detail-list"><div><dt>Endpoint ID</dt><dd>${endpoint.id}</dd></div><div><dt>IP address</dt><dd>${endpoint.ip}</dd></div><div><dt>Operating system</dt><dd>${escapeHtml(endpoint.os)}</dd></div><div><dt>Status</dt><dd>${badge(endpoint.status)}</dd></div></dl>
+      <div class="drawer-actions"><button class="button primary" type="button" data-enroll="open">Open endpoint dashboard ${icon("arrow")}</button><button class="button" type="button" data-enroll="another">Add another</button></div>
+      <div class="info-callout drawer-note">Mock enrollment. The device exists only in this browser session.</div>`;
+  }
+  return `${head}<div class="drawer-body">${stepper}${body}</div>`;
+}
+function submitEnrollment(form) {
+  const e = state.enroll;
+  const data = new FormData(form);
+  Object.assign(e, { name: String(data.get("name")).trim().toUpperCase(), user: String(data.get("user")).trim(), os: data.get("os"), group: data.get("group") });
+  e.error = !e.name ? "Device name is required."
+    : !/^[A-Z0-9-]{3,30}$/.test(e.name) ? "Use 3–30 letters, numbers, or hyphens."
+    : endpoints.some(endpoint => endpoint.name === e.name) ? `${e.name} is already enrolled.`
+    : "";
+  if (e.error) { refreshDrawer(); document.getElementById("enroll-name").focus(); return; }
+  e.token = `OCT-${fakeHash(e.name + Date.now()).slice(0, 4).toUpperCase()}-${fakeHash(e.name).slice(4, 8).toUpperCase()}-${fakeHash(e.group + e.os).slice(0, 4).toUpperCase()}`;
+  e.step = "install";
+  refreshDrawer();
+  overlay.querySelector('[data-enroll="checkin"]').focus();
+}
+function handleEnrollAction(name) {
+  const e = state.enroll;
+  if (name === "copy") {
+    const text = document.getElementById("install-cmd").textContent;
+    (navigator.clipboard?.writeText(text) || Promise.reject()).then(() => showToast("Install command copied."), () => showToast("Copy unavailable here — select the command manually."));
+    return;
+  }
+  if (name === "download") { showToast("Installer download simulated — no file was downloaded."); return; }
+  if (name === "back") { e.step = "details"; refreshDrawer(); document.getElementById("enroll-name").focus(); return; }
+  if (name === "another") { state.enroll = { step: "details", name: "", user: "", os: e.os, group: e.group, error: "" }; refreshDrawer(); document.getElementById("enroll-name").focus(); return; }
+  if (name === "open") { const id = e.endpointId; closeDrawer(); state.deviceRange = "1"; location.hash = `endpoints/${id}`; return; }
+  if (name === "checkin") {
+    e.step = "waiting";
+    refreshDrawer();
+    overlay.querySelector("[data-close-drawer]").focus();
+    setTimeout(() => {
+      if (state.enroll !== e) return;
+      const next = Math.max(...endpoints.map(endpoint => Number(endpoint.id.slice(3)))) + 1;
+      const id = `EP-${String(next).padStart(3, "0")}`;
+      const time = Date.now();
+      const endpoint = { id, name: e.name, user: e.user || "Unassigned", os: e.os, group: e.group, status: "Healthy", seen: time, enrolled: time, ip: `10.24.${groupOptions.indexOf(e.group) + 2}.${(parseInt(fakeHash(e.name).slice(0, 2), 16) % 200) + 20}`, version: "2.4.1" };
+      endpoints.push(endpoint);
+      hardware[id] = JSON.parse(JSON.stringify(hardwareTemplates[e.os.split(" ")[0]]));
+      endpointFiles[id] = [];
+      telemetry[id] = [nextSample(hardware[id], { cpu: hardware[id].cpuMean, mem: hardware[id].memMean }, Math.random, time, false)];
+      deviceLogs[id] = [
+        { time, level: "INFO", source: "october-agent", message: "First heartbeat received by management console" },
+        { time: time - 1000, level: "INFO", source: "october-agent", message: `Policy "Standard protection" applied for group ${e.group}` },
+        { time: time - 2000, level: "INFO", source: "enrollment", message: `Token ${e.token} redeemed; assigned ${id}` },
+        { time: time - 3000, level: "INFO", source: "installer", message: "October agent 2.4.1 installed" }
+      ];
+      e.endpointId = id;
+      e.step = "done";
+      recordActivity("Endpoint enrolled (simulated)", `${endpoint.name} · ${id}`, "monitor");
+      showToast(`${endpoint.name} enrolled as ${id} (simulated).`);
+      render();
+      refreshDrawer();
+      overlay.querySelector('[data-enroll="open"]')?.focus();
+    }, 1800);
+  }
+}
 function submitSample() {
   const path = state.sandboxPath.trim();
   if (!path) { showToast("Enter or choose a file path to pull."); document.getElementById("sandbox-path").focus(); return; }
@@ -695,13 +800,16 @@ document.addEventListener("input", event => {
   if (event.target.id === "alert-search") updateSearch(event.target, "alertSearch");
   if (event.target.id === "sandbox-path") state.sandboxPath = event.target.value;
   if (event.target.id === "log-search") updateSearch(event.target, "logSearch");
+  if (event.target.id?.startsWith("enroll-") && state.enroll) state.enroll[event.target.name] = event.target.value;
 });
 document.addEventListener("submit", event => {
   if (event.target.id === "sandbox-form") { event.preventDefault(); submitSample(); }
+  if (event.target.id === "enroll-form") { event.preventDefault(); submitEnrollment(event.target); }
 });
 document.addEventListener("change", event => {
   const keys = { "time-range": "range", "endpoint-status": "endpointStatus", "endpoint-os": "endpointOs", "alert-severity": "alertSeverity", "alert-status": "alertStatus", "sandbox-endpoint": "sandboxEndpoint", "device-range": "deviceRange", "log-level": "logLevel" };
   const key = keys[event.target.id];
+  if (event.target.id?.startsWith("enroll-") && state.enroll) state.enroll[event.target.name] = event.target.value;
   if (key) {
     if (key === "sandboxEndpoint") state.sandboxPath = "";
     state[key] = event.target.value;
@@ -728,6 +836,14 @@ document.addEventListener("click", event => {
     document.getElementById("live-toggle").focus();
     return;
   }
+  if (event.target.closest("#add-endpoint")) {
+    state.enroll = { step: "details", name: "", user: "", os: "Windows 11", group: "Engineering", error: "" };
+    openDrawer("enroll", "new");
+    document.getElementById("enroll-name")?.focus();
+    return;
+  }
+  const enrollAction = event.target.closest("[data-enroll]");
+  if (enrollAction) { handleEnrollAction(enrollAction.dataset.enroll); return; }
   const deviceRow = event.target.closest("[data-endpoint]");
   if (deviceRow) { location.hash = `endpoints/${deviceRow.dataset.endpoint}`; return; }
   if (event.target.closest("[data-detail] a[href]")) return;
