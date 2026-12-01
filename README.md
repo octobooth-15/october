@@ -10,6 +10,8 @@ The prototype includes an overview with time-range-filtered alert activity, endp
 
 The **Malware sandbox** tab lets you pick any endpoint and file path (or a suggested file), "pull" it, and watch a simulated retrieval → detonation → report flow with a verdict, threat score, behaviors, network indicators, and MITRE ATT&CK techniques. Offline endpoints fail retrieval. No file is copied from any device and nothing is executed; all results are fictional.
 
+Clicking any endpoint opens a Grafana-style **device dashboard** (`#endpoints/EP-002`, for example). It shows a health score; stat panels with sparklines for CPU usage, clock speed, temperature, memory, and storage; time-series panels with thresholds and last/max/mean legends; storage volume gauges; and a searchable, level-filterable log table. A 1h/6h/24h/48h range selector and a Live/Paused toggle (simulated 5-second updates) are included. Offline endpoints show their last-reported data. All telemetry and logs are generated from a seeded pseudo-random source and are fictional.
+
 There is no desktop client, detection engine, authentication, backend API, real monitoring, notification delivery, or device command functionality. The interface does not connect to real endpoints or security services.
 
 ## License

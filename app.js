@@ -80,6 +80,7 @@ const state = {
   endpointSearch: "", endpointStatus: "All statuses", endpointOs: "All operating systems",
   alertSearch: "", alertSeverity: "All severities", alertStatus: "All statuses",
   sandboxEndpoint: "EP-002", sandboxPath: "",
+  deviceRange: "6", live: true, logSearch: "", logLevel: "All levels",
   drawer: null
 };
 const routes = ["overview", "endpoints", "alerts", "policies", "sandbox", "settings"];
@@ -189,7 +190,7 @@ function overview() {
 function endpointsView() {
   const query = state.endpointSearch.trim().toLowerCase();
   const filtered = endpoints.filter(endpoint => [endpoint.name, endpoint.user, endpoint.group, endpoint.os, endpoint.id].some(value => value.toLowerCase().includes(query)) && (state.endpointStatus === "All statuses" || endpoint.status === state.endpointStatus) && (state.endpointOs === "All operating systems" || endpoint.os.startsWith(state.endpointOs)));
-  const rows = filtered.length ? filtered.map(endpoint => `<tr class="clickable" tabindex="0" role="button" data-detail="endpoint" data-id="${endpoint.id}" aria-label="View endpoint ${escapeHtml(endpoint.name)}"><td><span class="cell-primary">${escapeHtml(endpoint.name)}</span><span class="cell-secondary">${endpoint.id}</span></td><td>${escapeHtml(endpoint.user)}</td><td>${escapeHtml(endpoint.os)}</td><td>${escapeHtml(endpoint.group)}</td><td>${badge(endpoint.status)}</td><td>${formatTime(endpoint.seen)}</td></tr>`).join("") : `<tr><td colspan="6">${empty("Try adjusting your search or filters.")}</td></tr>`;
+  const rows = filtered.length ? filtered.map(endpoint => `<tr class="clickable" tabindex="0" role="button" data-endpoint="${endpoint.id}" aria-label="View endpoint ${escapeHtml(endpoint.name)}"><td><span class="cell-primary">${escapeHtml(endpoint.name)}</span><span class="cell-secondary">${endpoint.id}</span></td><td>${escapeHtml(endpoint.user)}</td><td>${escapeHtml(endpoint.os)}</td><td>${escapeHtml(endpoint.group)}</td><td>${badge(endpoint.status)}</td><td>${formatTime(endpoint.seen)}</td></tr>`).join("") : `<tr><td colspan="6">${empty("Try adjusting your search or filters.")}</td></tr>`;
   return `${heading("Asset inventory", "Endpoints", "View and manage the devices in your environment.")}
     <div class="metrics compact-metrics">${metric("Total endpoints", endpoints.length, "Managed devices", "monitor")}${metric("Healthy", endpoints.filter(item => item.status === "Healthy").length, `<span class="good">Reporting normally</span>`, "check")}${metric("Needs attention", endpoints.filter(item => item.status === "At risk" || item.status === "Isolated").length, `<span class="warning">At risk or isolated</span>`, "alert")}${metric("Offline", endpoints.filter(item => item.status === "Offline").length, "Not currently reporting", "clock")}</div>
     ${section("Endpoint inventory", "All devices in your workspace")}
@@ -234,16 +235,242 @@ function settingsView() {
     <div class="settings-grid"><div class="panel"><div class="panel-header"><div><h2 class="panel-title">Notification preferences</h2><p class="panel-subtitle">Choose which updates appear in this prototype</p></div></div><div class="settings-content">${setting("notifications", "Alert notifications", "Show notifications for new security alerts.")}${setting("digest", "Daily activity digest", "Receive a summary of workspace activity.")}${setting("autoRefresh", "Automatic refresh", "Keep dashboard views up to date.")}<div class="info-callout">These controls are simulated. No notifications are sent and no background monitoring is performed.</div></div></div>
     <div class="panel"><div class="panel-header"><div><h2 class="panel-title">Workspace details</h2><p class="panel-subtitle">Your current demo environment</p></div>${icon("lock")}</div><div class="settings-content"><dl class="detail-list"><div><dt>Workspace</dt><dd>Acme Corporation</dd></div><div><dt>Plan</dt><dd>Enterprise demo</dd></div><div><dt>Role</dt><dd>Administrator</dd></div><div><dt>Data source</dt><dd>Fictional fixtures</dd></div></dl><p class="drawer-note">Settings reset when you refresh or close this page.</p></div></div></div>`;
 }
+const STEP = 5 * 60 * 1000;
+const HISTORY_HOURS = 48;
+const hardware = {
+  "EP-001": { cpu: "Apple M3 Pro", cores: 12, base: 3.2, boost: 4.05, ram: 36, idleTemp: 36, cpuMean: 24, memMean: 58, netMean: 18, volumes: [{ name: "Macintosh HD", total: 1000, used: 612 }] },
+  "EP-002": { cpu: "Intel Core i7-1365U", cores: 10, base: 1.8, boost: 5.2, ram: 16, idleTemp: 42, cpuMean: 34, memMean: 71, netMean: 12, spikeAfter: ago(1.6), volumes: [{ name: "C:", total: 512, used: 471 }, { name: "D:", total: 1000, used: 380 }] },
+  "EP-003": { cpu: "Apple M2", cores: 8, base: 3.0, boost: 3.5, ram: 16, idleTemp: 34, cpuMean: 30, memMean: 64, netMean: 22, volumes: [{ name: "Macintosh HD", total: 512, used: 298 }] },
+  "EP-004": { cpu: "Intel Core i5-1245U", cores: 10, base: 1.6, boost: 4.4, ram: 16, idleTemp: 40, cpuMean: 18, memMean: 49, netMean: 15, isolatedAfter: ago(3.5), volumes: [{ name: "C:", total: 512, used: 233 }] },
+  "EP-005": { cpu: "Intel Xeon Silver 4314", cores: 16, base: 2.4, boost: 3.4, ram: 64, idleTemp: 45, cpuMean: 57, memMean: 77, netMean: 85, volumes: [{ name: "/", total: 200, used: 121 }, { name: "/var", total: 500, used: 458 }] },
+  "EP-006": { cpu: "Apple M1", cores: 8, base: 3.2, boost: 3.2, ram: 8, idleTemp: 33, cpuMean: 21, memMean: 69, netMean: 9, volumes: [{ name: "Macintosh HD", total: 256, used: 201 }] },
+  "EP-007": { cpu: "AMD Ryzen 7 7840U", cores: 8, base: 3.3, boost: 5.1, ram: 32, idleTemp: 39, cpuMean: 27, memMean: 52, netMean: 14, volumes: [{ name: "C:", total: 1000, used: 402 }] },
+  "EP-008": { cpu: "Apple M3 Max", cores: 16, base: 3.3, boost: 4.05, ram: 64, idleTemp: 35, cpuMean: 41, memMean: 61, netMean: 30, volumes: [{ name: "Macintosh HD", total: 2000, used: 1310 }] }
+};
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const seeded = seed => {
+  let a = 0;
+  for (const char of seed) a = Math.imul(a ^ char.charCodeAt(0), 2654435761) >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+function nextSample(hw, prev, rand, time, isolated) {
+  const spike = hw.spikeAfter && time > hw.spikeAfter ? 45 : 0;
+  const cpu = clamp(prev.cpu + (hw.cpuMean + spike - prev.cpu) * .25 + (rand() - .5) * 18, 2, 100);
+  const netFactor = isolated ? .03 : 1;
+  return {
+    time,
+    cpu,
+    clock: clamp(hw.base + (hw.boost - hw.base) * cpu / 100 + (rand() - .5) * .25, hw.base * .6, hw.boost),
+    temp: clamp(hw.idleTemp + cpu * .48 + (rand() - .5) * 3, 25, 105),
+    mem: clamp(prev.mem + (hw.memMean + spike * .3 - prev.mem) * .15 + (rand() - .5) * 4, 5, 99),
+    netIn: Math.max(0, (hw.netMean + (rand() - .5) * hw.netMean * .8) * netFactor),
+    netOut: Math.max(0, (hw.netMean * .35 + (rand() - .5) * hw.netMean * .3 + (spike ? hw.netMean * 1.2 : 0)) * netFactor)
+  };
+}
+const telemetry = {};
+function telemetryFor(endpoint) {
+  if (!telemetry[endpoint.id]) {
+    const hw = hardware[endpoint.id];
+    const rand = seeded(endpoint.id);
+    const points = [];
+    let prev = { cpu: hw.cpuMean, mem: hw.memMean };
+    for (let time = NOW - HISTORY_HOURS * HOUR; time <= Math.min(NOW, endpoint.seen); time += STEP) {
+      prev = nextSample(hw, prev, rand, time, Boolean(hw.isolatedAfter && time > hw.isolatedAfter));
+      points.push(prev);
+    }
+    telemetry[endpoint.id] = points;
+  }
+  return telemetry[endpoint.id];
+}
+const logTemplates = [
+  ["INFO", "october-agent", "Heartbeat sent to management console"],
+  ["INFO", "october-agent", "Policy \"Standard protection\" verified"],
+  ["INFO", "october-agent", "Telemetry batch uploaded (412 events)"],
+  ["INFO", "updater", "Signature database is up to date"],
+  ["INFO", "auth", "User session unlocked"],
+  ["WARN", "october-agent", "Telemetry upload retried after timeout"],
+  ["WARN", "system", "Disk usage above 85% on primary volume"],
+  ["INFO", "network", "Connected to corporate Wi-Fi"],
+  ["INFO", "scheduler", "Scheduled quick scan completed — 0 threats"],
+  ["WARN", "system", "Thermal throttling engaged briefly"]
+];
+const endpointLogTemplates = {
+  "EP-002": [["ERROR", "detector", "Encoded PowerShell command blocked (ALT-1048)", 1.5], ["WARN", "powershell", "Script block logging disabled by process 4120", 1.55], ["WARN", "network", "Unusual outbound burst to 185.0.2.44 (fictional)", 1.4]],
+  "EP-004": [["INFO", "october-agent", "Network isolation applied (simulated)", 3.5], ["ERROR", "detector", "Credential store access attempt (ALT-1047)", 4]],
+  "EP-005": [["WARN", "cron", "New job created: /etc/cron.d/sysupdate", 30], ["WARN", "system", "/var at 92% capacity", 6]],
+  "EP-006": [["WARN", "october-agent", "Lost connection to management console", 29]]
+};
+const deviceLogs = {};
+function logsFor(endpoint) {
+  if (!deviceLogs[endpoint.id]) {
+    const rand = seeded(`${endpoint.id}-logs`);
+    const logs = [];
+    for (let time = NOW - HISTORY_HOURS * HOUR; time <= Math.min(NOW, endpoint.seen); time += (20 + rand() * 70) * 60000) {
+      const [level, source, message] = logTemplates[Math.floor(rand() * logTemplates.length)];
+      logs.push({ time, level, source, message });
+    }
+    (endpointLogTemplates[endpoint.id] || []).forEach(([level, source, message, hours]) => logs.push({ time: ago(hours), level, source, message }));
+    deviceLogs[endpoint.id] = logs.sort((a, b) => b.time - a.time);
+  }
+  return deviceLogs[endpoint.id];
+}
+function bucketize(points, key, start, end, count) {
+  const size = (end - start) / count;
+  const sums = Array(count).fill(0);
+  const counts = Array(count).fill(0);
+  points.forEach(point => {
+    if (point.time < start || point.time > end) return;
+    const index = Math.min(count - 1, Math.floor((point.time - start) / size));
+    sums[index] += point[key];
+    counts[index]++;
+  });
+  return sums.map((sum, index) => counts[index] ? sum / counts[index] : null);
+}
+const niceMax = value => {
+  const magnitude = 10 ** Math.floor(Math.log10(value));
+  return [1, 2, 4, 8, 10].map(step => step * magnitude).find(step => step >= value);
+};
+const timeLabel = (time, range) => new Date(time).toLocaleString([], range > 24 ? { weekday: "short", hour: "2-digit", minute: "2-digit" } : { hour: "2-digit", minute: "2-digit" });
+const COLORS = { blue: "#83b4e8", yellow: "#d3a64a", green: "#3fb950", red: "#f07178", purple: "#b392f0" };
+function segments(values, x, y) {
+  const result = [];
+  let current = [];
+  values.forEach((value, index) => {
+    if (value == null) { if (current.length) result.push(current); current = []; }
+    else current.push([x(index), y(value)]);
+  });
+  if (current.length) result.push(current);
+  return result;
+}
+function timeSeries({ series, start, end, range, unit, max, decimals = 0, thresholds = [] }) {
+  const W = 600, H = 200, L = 46, R = 12, T = 10, B = 26;
+  const count = series[0].values.length;
+  const values = series.flatMap(item => item.values).filter(value => value != null);
+  const top = max ?? niceMax(Math.max(1, ...values) * 1.15);
+  const x = index => L + (W - L - R) * (count <= 1 ? 0 : index / (count - 1));
+  const y = value => T + (H - T - B) * (1 - Math.min(value, top) / top);
+  const format = value => `${value.toFixed(decimals)}${unit}`;
+  const grid = [0, .25, .5, .75, 1].map(fraction => `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${y(top * fraction)}" y2="${y(top * fraction)}"></line><text x="${L - 6}" y="${y(top * fraction) + 3}" text-anchor="end">${format(top * fraction)}</text>`).join("");
+  const xLabels = [0, .25, .5, .75, 1].map(fraction => `<text x="${L + (W - L - R) * fraction}" y="${H - 6}" text-anchor="${fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}">${timeLabel(start + (end - start) * fraction, range)}</text>`).join("");
+  const thresholdLines = thresholds.filter(item => item.value <= top).map(item => `<line x1="${L}" x2="${W - R}" y1="${y(item.value)}" y2="${y(item.value)}" stroke="${item.color}" stroke-dasharray="6 4" stroke-width="1" opacity=".7"></line>`).join("");
+  const lines = series.map(item => segments(item.values, x, y).map(points => {
+    const path = points.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+    const area = `${points[0][0]},${H - B} ${path} ${points[points.length - 1][0]},${H - B}`;
+    return `<polygon points="${area}" fill="${item.color}" opacity=".1"></polygon><polyline class="line" points="${path}" stroke="${item.color}"></polyline>`;
+  }).join("")).join("");
+  const stats = item => {
+    const present = item.values.filter(value => value != null);
+    if (!present.length) return ["—", "—", "—"];
+    return [present[present.length - 1], Math.max(...present), present.reduce((a, b) => a + b, 0) / present.length].map(format);
+  };
+  const noData = !values.length ? `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" class="no-data">No data in selected range</text>` : "";
+  return `<svg class="chart ts-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${series.map(item => `${item.label} last ${stats(item)[0]}`).join(", ")}">${grid}${thresholdLines}${lines}${xLabels}${noData}</svg>
+    <table class="legend-table"><thead><tr><th></th><th>Last</th><th>Max</th><th>Mean</th></tr></thead><tbody>${series.map(item => `<tr><td><i class="legend-swatch" style="background:${item.color}"></i>${item.label}</td>${stats(item).map(value => `<td>${value}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+function sparkline(values, color) {
+  const present = values.filter(value => value != null);
+  if (present.length < 2) return "";
+  const min = Math.min(...present), max = Math.max(...present);
+  const x = index => index / (values.length - 1) * 200;
+  const y = value => 38 - (max === min ? .5 : (value - min) / (max - min)) * 34;
+  return segments(values, x, y).map(points => {
+    const path = points.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ");
+    return `<svg class="sparkline" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><polygon points="${points[0][0]},40 ${path} ${points[points.length - 1][0]},40" fill="${color}" opacity=".12"></polygon><polyline points="${path}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"></polyline></svg>`;
+  }).join("");
+}
+const levelColor = (value, warn, crit) => value >= crit ? COLORS.red : value >= warn ? COLORS.yellow : COLORS.green;
+function statPanel(title, value, color, sub, spark = "") {
+  return `<div class="panel stat-panel"><div class="stat-title">${title}</div><div class="stat-value" style="color:${color}">${value}</div><div class="stat-sub">${sub}</div>${spark}</div>`;
+}
+function gauge(fraction, color, label, sub) {
+  const r = 52, cx = 70, cy = 64;
+  const angle = Math.PI * (1 - clamp(fraction, 0, 1));
+  const ex = cx + r * Math.cos(angle), ey = cy - r * Math.sin(angle);
+  return `<div class="gauge"><svg viewBox="0 0 140 76" role="img" aria-label="${escapeHtml(label)} ${Math.round(fraction * 100)}% used"><path d="M${cx - r} ${cy} A${r} ${r} 0 0 1 ${cx + r} ${cy}" class="gauge-track"></path><path d="M${cx - r} ${cy} A${r} ${r} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}" stroke="${color}" class="gauge-value"></path><text x="${cx}" y="${cy - 6}" text-anchor="middle" class="gauge-text">${Math.round(fraction * 100)}%</text></svg><strong>${escapeHtml(label)}</strong><small>${sub}</small></div>`;
+}
+function healthOf(endpoint, latest) {
+  if (endpoint.status === "Offline" || !latest) return null;
+  const hw = hardware[endpoint.id];
+  let score = 100;
+  if (endpoint.status === "At risk") score -= 30;
+  if (endpoint.status === "Isolated") score -= 15;
+  if (latest.cpu > 85) score -= 10;
+  if (latest.temp > 85) score -= 15;
+  if (latest.mem > 90) score -= 10;
+  if (hw.volumes.some(volume => volume.used / volume.total > .9)) score -= 15;
+  return clamp(score, 0, 100);
+}
+function endpointDetailView(id) {
+  const endpoint = endpointById(id);
+  if (!endpoint) return `${heading("Asset inventory", "Endpoint not found", `No endpoint matches ${escapeHtml(id)}.`)}${link("endpoints", "Back to endpoints")}`;
+  const hw = hardware[endpoint.id];
+  const range = Number(state.deviceRange);
+  const end = Date.now();
+  const start = end - range * HOUR;
+  const points = telemetryFor(endpoint);
+  const latest = points[points.length - 1];
+  const count = clamp(Math.round(range * HOUR / STEP), 2, 60);
+  const series = key => bucketize(points, key, start, end, count);
+  const health = healthOf(endpoint, latest);
+  const offline = endpoint.status === "Offline";
+  const live = state.live && !offline;
+  const stale = offline ? `last reported ${formatTime(endpoint.seen)}` : null;
+  const storageUsed = hw.volumes.reduce((sum, volume) => sum + volume.used, 0);
+  const storageTotal = hw.volumes.reduce((sum, volume) => sum + volume.total, 0);
+  const query = state.logSearch.trim().toLowerCase();
+  const logs = logsFor(endpoint).filter(entry => entry.time >= start && (state.logLevel === "All levels" || entry.level === state.logLevel.toUpperCase().slice(0, entry.level.length)) && `${entry.source} ${entry.message}`.toLowerCase().includes(query));
+  const openAlerts = alerts.filter(alert => alert.endpoint === endpoint.id && alert.status !== "Resolved");
+  const cpu = series("cpu"), clock = series("clock"), temp = series("temp"), mem = series("mem");
+  return `<a class="back-link" href="#endpoints">${icon("chevron")} All endpoints</a>
+    ${heading(`Endpoint · ${endpoint.id}`, `${escapeHtml(endpoint.name)} ${badge(endpoint.status)}`, `${escapeHtml(endpoint.user)} · ${escapeHtml(endpoint.os)} · ${escapeHtml(endpoint.group)} · ${endpoint.ip}`, `
+      <span class="range-control">${icon("clock")}<select class="select" id="device-range" aria-label="Endpoint telemetry time range">${[["1", "Last 1 hour"], ["6", "Last 6 hours"], ["24", "Last 24 hours"], ["48", "Last 48 hours"]].map(([value, label]) => `<option value="${value}"${state.deviceRange === value ? " selected" : ""}>${label}</option>`).join("")}</select></span>
+      <button class="button live-button${live ? " on" : ""}" id="live-toggle" type="button" aria-pressed="${live}"${offline ? " disabled" : ""}><span class="status-dot ${live ? "green" : "gray"}"></span>${offline ? "Offline" : live ? "Live · 5s" : "Paused"}</button>
+      <button class="button ${endpoint.status === "Isolated" ? "" : "danger"}" data-action="isolate" data-id="${endpoint.id}">${endpoint.status === "Isolated" ? "Release (simulated)" : "Isolate (simulated)"}</button>`)}
+    <div class="hw-strip"><span><small>Processor</small>${escapeHtml(hw.cpu)}</span><span><small>Cores</small>${hw.cores}</span><span><small>Base / boost</small>${hw.base.toFixed(1)} / ${hw.boost.toFixed(2)} GHz</span><span><small>Memory</small>${hw.ram} GB</span><span><small>Agent</small>v${endpoint.version}</span><span><small>Last seen</small>${formatTime(endpoint.seen)}</span><span><small>Open alerts</small>${openAlerts.length ? `<a class="link-button" href="#alerts">${openAlerts.length} open</a>` : "0"}</span></div>
+    ${offline ? `<div class="info-callout warning-callout">${icon("alert")} This endpoint is offline. Showing the last telemetry reported ${formatTime(endpoint.seen)}; live updates are unavailable.</div>` : ""}
+    <div class="stat-grid">
+      ${statPanel("Health score", health == null ? "—" : health, health == null ? "#8b949e" : health >= 80 ? COLORS.green : health >= 60 ? COLORS.yellow : COLORS.red, health == null ? "Unknown while offline" : health >= 80 ? "Good" : health >= 60 ? "Degraded" : "Critical")}
+      ${statPanel("CPU usage", `${latest.cpu.toFixed(0)}%`, levelColor(latest.cpu, 70, 85), stale || `${hw.cores} cores`, sparkline(cpu, COLORS.blue))}
+      ${statPanel("CPU clock", `${latest.clock.toFixed(2)} GHz`, COLORS.blue, stale || `Boost up to ${hw.boost.toFixed(2)} GHz`, sparkline(clock, COLORS.purple))}
+      ${statPanel("CPU temperature", `${latest.temp.toFixed(0)}°C`, levelColor(latest.temp, 75, 85), stale || "Package sensor", sparkline(temp, COLORS.yellow))}
+      ${statPanel("Memory", `${latest.mem.toFixed(0)}%`, levelColor(latest.mem, 80, 90), stale || `${(hw.ram * latest.mem / 100).toFixed(1)} of ${hw.ram} GB`, sparkline(mem, COLORS.green))}
+      ${statPanel("Storage", `${Math.round(storageUsed / storageTotal * 100)}%`, levelColor(storageUsed / storageTotal * 100, 80, 90), `${storageUsed} of ${storageTotal} GB`)}
+    </div>
+    <div class="ts-grid">
+      <div class="panel"><div class="panel-header compact"><h2 class="panel-title">CPU usage</h2><span class="panel-unit">%</span></div><div class="chart-wrap">${timeSeries({ series: [{ label: "CPU", values: cpu, color: COLORS.blue }], start, end, range, unit: "%", max: 100, thresholds: [{ value: 85, color: COLORS.red }] })}</div></div>
+      <div class="panel"><div class="panel-header compact"><h2 class="panel-title">CPU clock speed</h2><span class="panel-unit">GHz</span></div><div class="chart-wrap">${timeSeries({ series: [{ label: "Clock", values: clock, color: COLORS.purple }], start, end, range, unit: " GHz", max: Math.ceil(hw.boost * 1.1 / 2) * 2, decimals: 1 })}</div></div>
+      <div class="panel"><div class="panel-header compact"><h2 class="panel-title">CPU temperature</h2><span class="panel-unit">°C · warn 75 · crit 85</span></div><div class="chart-wrap">${timeSeries({ series: [{ label: "Package", values: temp, color: COLORS.yellow }], start, end, range, unit: "°C", max: 100, thresholds: [{ value: 75, color: COLORS.yellow }, { value: 85, color: COLORS.red }] })}</div></div>
+      <div class="panel"><div class="panel-header compact"><h2 class="panel-title">Memory usage</h2><span class="panel-unit">%</span></div><div class="chart-wrap">${timeSeries({ series: [{ label: "Memory", values: mem, color: COLORS.green }], start, end, range, unit: "%", max: 100, thresholds: [{ value: 90, color: COLORS.red }] })}</div></div>
+      <div class="panel"><div class="panel-header compact"><h2 class="panel-title">Network throughput</h2><span class="panel-unit">Mbps</span></div><div class="chart-wrap">${timeSeries({ series: [{ label: "Inbound", values: series("netIn"), color: COLORS.blue }, { label: "Outbound", values: series("netOut"), color: COLORS.yellow }], start, end, range, unit: "", decimals: 0 })}</div></div>
+      <div class="panel"><div class="panel-header compact"><h2 class="panel-title">Storage volumes</h2><span class="panel-unit">GB used</span></div><div class="gauge-row">${hw.volumes.map(volume => gauge(volume.used / volume.total, levelColor(volume.used / volume.total * 100, 80, 90), volume.name, `${volume.used} / ${volume.total} GB`)).join("")}</div></div>
+    </div>
+    ${section("Logs", `Device events in the selected range${live ? " · streaming" : ""}`)}
+    <div class="panel"><div class="toolbar">${search("log-search", "Search logs", state.logSearch, "Search messages or sources...")}<span class="toolbar-spacer"></span>${select("log-level", "Filter logs by level", ["All levels", "Error", "Warning", "Info"], state.logLevel)}</div>
+      <div class="table-wrap log-wrap"><table class="log-table"><thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>${logs.length ? logs.slice(0, 50).map(entry => `<tr><td class="mono">${new Date(entry.time).toLocaleString([], { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td><td><span class="log-level ${entry.level.toLowerCase()}">${entry.level}</span></td><td class="mono">${escapeHtml(entry.source)}</td><td class="log-message">${escapeHtml(entry.message)}</td></tr>`).join("") : `<tr><td colspan="4">${empty("No log entries match this range or filter.")}</td></tr>`}</tbody></table></div>
+      <div class="table-footer"><span>Showing ${Math.min(logs.length, 50)} of ${logs.length} entries</span><span>Fictional telemetry</span></div></div>`;
+}
+function endpointDetailId() {
+  const match = location.hash.match(/^#endpoints\/([\w-]+)$/i);
+  return match ? match[1].toUpperCase() : null;
+}
 function route() {
-  const name = location.hash.slice(1).toLowerCase();
+  const name = location.hash.slice(1).split("/")[0].toLowerCase();
   return routes.includes(name) ? name : "overview";
 }
 function render() {
   referenceTime = Date.now();
   const current = route();
   const titles = { overview: "Overview", endpoints: "Endpoints", alerts: "Alerts", policies: "Policies", sandbox: "Malware sandbox", settings: "Settings" };
-  document.title = `October — ${titles[current]}`;
-  document.querySelector("#breadcrumb-current").textContent = titles[current];
+  const deviceId = current === "endpoints" ? endpointDetailId() : null;
+  const device = deviceId && endpointById(deviceId);
+  const label = device ? `${titles[current]} / ${device.name}` : titles[current];
+  document.title = `October — ${label}`;
+  document.querySelector("#breadcrumb-current").textContent = label;
   document.querySelectorAll("[data-route]").forEach(element => {
     const active = element.dataset.route === current;
     element.classList.toggle("active", active);
@@ -251,7 +478,7 @@ function render() {
     else element.removeAttribute("aria-current");
   });
   document.querySelector("#nav-alert-count").textContent = alerts.filter(alert => alert.status !== "Resolved").length;
-  main.innerHTML = ({ overview, endpoints: endpointsView, alerts: alertsView, policies: policiesView, sandbox: sandboxView, settings: settingsView })[current]();
+  main.innerHTML = deviceId ? endpointDetailView(deviceId) : ({ overview, endpoints: endpointsView, alerts: alertsView, policies: policiesView, sandbox: sandboxView, settings: settingsView })[current]();
 }
 function details(type, id) {
   if (type === "sample") {
@@ -266,15 +493,9 @@ function details(type, id) {
         : `<p>${sample.status === "Retrieving" ? "Pulling file from endpoint…" : "Detonating in isolated sandbox VM…"}</p><div class="score-meter"><div class="score-meter-fill progress" style="width:${sample.status === "Retrieving" ? 30 : 70}%"></div></div>`;
     return `<div class="drawer-head"><div><p class="eyebrow">Sandbox report · ${sample.id}</p><h2 id="drawer-title">${escapeHtml(fileName(sample.path))}</h2></div><button class="icon-button" data-close-drawer aria-label="Close details">${icon("close")}</button></div><div class="drawer-body">${done ? badge(sample.verdict) : badge(sample.status)}${body}<h3>File information</h3><dl class="detail-list"><div><dt>Source endpoint</dt><dd>${escapeHtml(endpointById(sample.endpoint).name)}</dd></div><div><dt>Path</dt><dd>${escapeHtml(sample.path)}</dd></div><div><dt>Size</dt><dd>${sample.size}</dd></div><div><dt>SHA-256</dt><dd class="mono">${sample.sha256}</dd></div><div><dt>Submitted</dt><dd>${formatTime(sample.submitted)}</dd></div></dl><div class="info-callout drawer-note">Dummy report. Results are fictional and no file was retrieved or executed.</div></div>`;
   }
-  if (type === "endpoint") {
-    const endpoint = endpointById(id);
-    if (!endpoint) return "";
-    const related = alerts.filter(alert => alert.endpoint === id && alert.status !== "Resolved").length;
-    return `<div class="drawer-head"><div><p class="eyebrow">Endpoint details · ${endpoint.id}</p><h2 id="drawer-title">${escapeHtml(endpoint.name)}</h2></div><button class="icon-button" data-close-drawer aria-label="Close details">${icon("close")}</button></div><div class="drawer-body">${badge(endpoint.status)}<p>Device details and actions are simulated using fictional data.</p><h3>Device information</h3><dl class="detail-list"><div><dt>Assigned user</dt><dd>${escapeHtml(endpoint.user)}</dd></div><div><dt>Operating system</dt><dd>${escapeHtml(endpoint.os)}</dd></div><div><dt>Group</dt><dd>${escapeHtml(endpoint.group)}</dd></div><div><dt>IP address</dt><dd>${endpoint.ip}</dd></div><div><dt>Agent version</dt><dd>${endpoint.version}</dd></div><div><dt>Last seen</dt><dd>${formatTime(endpoint.seen)}</dd></div><div><dt>Active alerts</dt><dd>${related}</dd></div></dl><h3>Response actions</h3><div class="drawer-actions"><button class="button ${endpoint.status === "Isolated" ? "" : "danger"}" data-action="isolate" data-id="${endpoint.id}">${endpoint.status === "Isolated" ? "Simulate release from isolation" : "Simulate isolation"}</button></div><div class="info-callout drawer-note">Mock action only. No command will be sent to a device.</div></div>`;
-  }
   const alert = alerts.find(item => item.id === id);
   if (!alert) return "";
-  return `<div class="drawer-head"><div><p class="eyebrow">Alert details · ${alert.id}</p><h2 id="drawer-title">${escapeHtml(alert.title)}</h2></div><button class="icon-button" data-close-drawer aria-label="Close details">${icon("close")}</button></div><div class="drawer-body">${badge(alert.severity)} ${badge(alert.status)}<p>${escapeHtml(alert.description)}</p><h3>Detection details</h3><dl class="detail-list"><div><dt>Endpoint</dt><dd>${escapeHtml(endpointById(alert.endpoint).name)}</dd></div><div><dt>Category</dt><dd>${escapeHtml(alert.category)}</dd></div><div><dt>Process</dt><dd>${escapeHtml(alert.process)}</dd></div><div><dt>Technique</dt><dd>${escapeHtml(alert.technique)}</dd></div><div><dt>Detected</dt><dd>${formatTime(alert.created)}</dd></div></dl><h3>Response actions</h3><div class="drawer-actions">${alert.status === "Open" ? `<button class="button" data-action="investigate" data-id="${alert.id}">Simulate investigation</button>` : ""}${alert.status !== "Resolved" ? `<button class="button primary" data-action="resolve" data-id="${alert.id}">Simulate resolve</button>` : `<button class="button" data-action="reopen" data-id="${alert.id}">Simulate reopen</button>`}</div><div class="info-callout drawer-note">Mock action only. Changes are kept in this browser session and do not affect real alerts.</div></div>`;
+  return `<div class="drawer-head"><div><p class="eyebrow">Alert details · ${alert.id}</p><h2 id="drawer-title">${escapeHtml(alert.title)}</h2></div><button class="icon-button" data-close-drawer aria-label="Close details">${icon("close")}</button></div><div class="drawer-body">${badge(alert.severity)} ${badge(alert.status)}<p>${escapeHtml(alert.description)}</p><h3>Detection details</h3><dl class="detail-list"><div><dt>Endpoint</dt><dd><a class="link-button" href="#endpoints/${alert.endpoint}">${escapeHtml(endpointById(alert.endpoint).name)}</a></dd></div><div><dt>Category</dt><dd>${escapeHtml(alert.category)}</dd></div><div><dt>Process</dt><dd>${escapeHtml(alert.process)}</dd></div><div><dt>Technique</dt><dd>${escapeHtml(alert.technique)}</dd></div><div><dt>Detected</dt><dd>${formatTime(alert.created)}</dd></div></dl><h3>Response actions</h3><div class="drawer-actions">${alert.status === "Open" ? `<button class="button" data-action="investigate" data-id="${alert.id}">Simulate investigation</button>` : ""}${alert.status !== "Resolved" ? `<button class="button primary" data-action="resolve" data-id="${alert.id}">Simulate resolve</button>` : `<button class="button" data-action="reopen" data-id="${alert.id}">Simulate reopen</button>`}</div><div class="info-callout drawer-note">Mock action only. Changes are kept in this browser session and do not affect real alerts.</div></div>`;
 }
 function openDrawer(type, id) {
   const content = details(type, id);
@@ -358,12 +579,13 @@ document.addEventListener("input", event => {
   if (event.target.id === "endpoint-search") updateSearch(event.target, "endpointSearch");
   if (event.target.id === "alert-search") updateSearch(event.target, "alertSearch");
   if (event.target.id === "sandbox-path") state.sandboxPath = event.target.value;
+  if (event.target.id === "log-search") updateSearch(event.target, "logSearch");
 });
 document.addEventListener("submit", event => {
   if (event.target.id === "sandbox-form") { event.preventDefault(); submitSample(); }
 });
 document.addEventListener("change", event => {
-  const keys = { "time-range": "range", "endpoint-status": "endpointStatus", "endpoint-os": "endpointOs", "alert-severity": "alertSeverity", "alert-status": "alertStatus", "sandbox-endpoint": "sandboxEndpoint" };
+  const keys = { "time-range": "range", "endpoint-status": "endpointStatus", "endpoint-os": "endpointOs", "alert-severity": "alertSeverity", "alert-status": "alertStatus", "sandbox-endpoint": "sandboxEndpoint", "device-range": "deviceRange", "log-level": "logLevel" };
   const key = keys[event.target.id];
   if (key) {
     if (key === "sandboxEndpoint") state.sandboxPath = "";
@@ -384,6 +606,15 @@ document.addEventListener("click", event => {
     sidebar.classList.remove("open");
     document.querySelector(".mobile-menu").setAttribute("aria-expanded", "false");
   }
+  if (event.target.closest("#live-toggle")) {
+    state.live = !state.live;
+    showToast(state.live ? "Live updates resumed (mock telemetry)." : "Live updates paused.");
+    refreshPreservingFocus();
+    document.getElementById("live-toggle").focus();
+    return;
+  }
+  const deviceRow = event.target.closest("[data-endpoint]");
+  if (deviceRow) { location.hash = `endpoints/${deviceRow.dataset.endpoint}`; return; }
   const row = event.target.closest("[data-detail]");
   if (row) { openDrawer(row.dataset.detail, row.dataset.id); return; }
   const suggestion = event.target.closest("[data-suggest]");
@@ -437,7 +668,8 @@ document.addEventListener("click", event => {
   }
   render();
   refreshDrawer();
-  overlay.querySelector("[data-close-drawer]").focus();
+  const focusTarget = overlay.querySelector("[data-close-drawer]") || main.querySelector(`[data-action="${action.dataset.action}"][data-id="${action.dataset.id}"]`);
+  focusTarget?.focus();
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
@@ -453,6 +685,11 @@ document.addEventListener("keydown", event => {
     if (event.shiftKey && document.activeElement === focusable[0]) { event.preventDefault(); focusable[focusable.length - 1].focus(); }
     else if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) { event.preventDefault(); focusable[0].focus(); }
   }
+  if ((event.key === "Enter" || event.key === " ") && event.target.matches("[data-endpoint]")) {
+    event.preventDefault();
+    location.hash = `endpoints/${event.target.dataset.endpoint}`;
+    return;
+  }
   if ((event.key === "Enter" || event.key === " ") && event.target.matches("[data-detail]")) {
     event.preventDefault();
     openDrawer(event.target.dataset.detail, event.target.dataset.id);
@@ -460,6 +697,28 @@ document.addEventListener("keydown", event => {
 });
 window.addEventListener("hashchange", () => {
   if (state.drawer) closeDrawer();
+  state.logSearch = "";
   render();
+  window.scrollTo(0, 0);
+  main.scrollTop = 0;
 });
+let selectOpen = false;
+document.addEventListener("mousedown", event => { selectOpen = event.target.tagName === "SELECT"; });
+document.addEventListener("focusout", event => { if (event.target.tagName === "SELECT") selectOpen = false; });
+document.addEventListener("change", event => { if (event.target.tagName === "SELECT") selectOpen = false; }, true);
+setInterval(() => {
+  const id = route() === "endpoints" && endpointDetailId();
+  const endpoint = id && endpointById(id);
+  if (!endpoint || !hardware[endpoint.id] || !state.live || endpoint.status === "Offline") return;
+  const points = telemetryFor(endpoint);
+  const time = Date.now();
+  const rand = Math.random;
+  points.push(nextSample(hardware[endpoint.id], points[points.length - 1], rand, time, endpoint.status === "Isolated"));
+  endpoint.seen = time;
+  if (rand() < .3) {
+    const [level, source, message] = logTemplates[Math.floor(rand() * logTemplates.length)];
+    logsFor(endpoint).unshift({ time, level, source, message });
+  }
+  if (!state.drawer && !selectOpen) refreshPreservingFocus();
+}, 5000);
 render();
