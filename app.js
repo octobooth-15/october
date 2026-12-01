@@ -41,13 +41,48 @@ const activities = [
   { time: ago(680), text: "Alert marked as resolved", detail: "ALT-1039 · Jordan Davis", icon: "check" }
 ];
 const settings = { notifications: true, digest: false, autoRefresh: true };
+const endpointFiles = {
+  "EP-001": ["/Users/ochen/Downloads/invoice_viewer.dmg", "/tmp/.cache/upd.sh"],
+  "EP-002": ["C:\\Users\\mlee\\AppData\\Local\\Temp\\svc_update.ps1", "C:\\Users\\mlee\\Downloads\\Q3_Report.xlsm"],
+  "EP-003": ["/Applications/helper.app/Contents/MacOS/helper"],
+  "EP-004": ["C:\\Windows\\Temp\\rundll_loader.dll", "C:\\ProgramData\\update.exe"],
+  "EP-005": ["/etc/cron.d/sysupdate", "/usr/local/bin/kworkerd"],
+  "EP-006": ["/Users/nwilliams/Desktop/archive_2024.zip"],
+  "EP-007": ["C:\\Users\\amorgan\\Downloads\\meeting_notes.docx"],
+  "EP-008": ["/Users/lfoster/Projects/build/config.plist"]
+};
+const sampleProfiles = {
+  "svc_update.ps1": { verdict: "Malicious", score: 94, family: "Fictional PowerLoader", behaviors: ["Decodes Base64 payload in memory", "Disables script block logging", "Spawns hidden child process"], network: ["185.0.2.44:443 (fictional)", "cdn-update.example.net"], techniques: ["T1059.001 PowerShell", "T1562 Impair Defenses"] },
+  "rundll_loader.dll": { verdict: "Malicious", score: 88, family: "Fictional CredSnatch", behaviors: ["Reads protected credential store", "Injects into lsass-like process", "Writes encrypted blob to disk"], network: ["198.51.100.23:8080 (fictional)"], techniques: ["T1003 OS Credential Dumping", "T1218.011 Rundll32"] },
+  "kworkerd": { verdict: "Suspicious", score: 67, family: "Unknown", behaviors: ["Masquerades as kernel worker", "Registers persistence via cron"], network: ["mining-pool.example.org"], techniques: ["T1036 Masquerading", "T1053.003 Cron"] },
+  "upd.sh": { verdict: "Suspicious", score: 58, family: "Unknown", behaviors: ["Downloads remote script with curl", "Modifies shell profile"], network: ["paste.example.com"], techniques: ["T1105 Ingress Tool Transfer"] },
+  "Q3_Report.xlsm": { verdict: "Suspicious", score: 61, family: "Macro dropper (fictional)", behaviors: ["Contains auto-open VBA macro", "Attempts to launch cmd.exe"], network: [], techniques: ["T1204.002 Malicious File"] }
+};
+const cleanProfile = { verdict: "Clean", score: 6, family: "—", behaviors: ["No suspicious behavior observed"], network: [], techniques: [] };
+const fakeHash = text => {
+  let hash = 2166136261;
+  let out = "";
+  for (let round = 0; round < 8; round++) {
+    for (const char of text + round) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
+    out += hash.toString(16).padStart(8, "0");
+  }
+  return out;
+};
+const fileName = path => path.split(/[\\/]/).pop();
+let sampleCounter = 3;
+const samples = [
+  { id: "SBX-0003", endpoint: "EP-004", path: "C:\\ProgramData\\update.exe", status: "Complete", submitted: ago(3), ...{ ...sampleProfiles["rundll_loader.dll"], family: "Fictional DropKit", behaviors: ["Matches fictional malware signature", "Creates autorun registry key"] } },
+  { id: "SBX-0002", endpoint: "EP-003", path: "/Applications/helper.app/Contents/MacOS/helper", status: "Complete", submitted: ago(16), ...cleanProfile },
+  { id: "SBX-0001", endpoint: "EP-007", path: "C:\\Users\\amorgan\\Downloads\\meeting_notes.docx", status: "Complete", submitted: ago(40), ...cleanProfile }
+].map(sample => ({ ...sample, size: `${(fakeHash(sample.path).charCodeAt(0) % 9) + 1}.${fakeHash(sample.path).charCodeAt(3) % 10} MB`, sha256: fakeHash(sample.path) }));
 const state = {
   range: "24",
   endpointSearch: "", endpointStatus: "All statuses", endpointOs: "All operating systems",
   alertSearch: "", alertSeverity: "All severities", alertStatus: "All statuses",
+  sandboxEndpoint: "EP-002", sandboxPath: "",
   drawer: null
 };
-const routes = ["overview", "endpoints", "alerts", "policies", "settings"];
+const routes = ["overview", "endpoints", "alerts", "policies", "sandbox", "settings"];
 const main = document.querySelector("#main-content");
 const overlay = document.querySelector("#overlay-root");
 const sidebar = document.querySelector("#sidebar");
@@ -174,6 +209,25 @@ function policiesView() {
     ${section("Protection policies", "Policy changes are simulated and apply only to this session")}
     <div class="panel"><div class="table-wrap"><table><thead><tr><th>Policy</th><th>Scope</th><th>Last updated</th><th>Status</th><th>Enabled</th></tr></thead><tbody>${policies.map(policy => `<tr><td><div class="policy-name"><span class="policy-icon">${icon("shield")}</span><span><span class="cell-primary">${escapeHtml(policy.name)}</span><span class="cell-secondary">${escapeHtml(policy.description)}</span></span></div></td><td>${escapeHtml(policy.scope)}</td><td>${policy.updated}</td><td>${badge(policy.enabled ? "Active" : "Disabled")}</td><td><button class="toggle" type="button" role="switch" aria-checked="${policy.enabled}" aria-label="Enable ${escapeHtml(policy.name)} (simulated)" data-policy="${policy.id}"><span></span></button></td></tr>`).join("")}</tbody></table></div><div class="table-footer"><span>${policies.length} policies</span><span>Changes are mock only</span></div></div>`;
 }
+function sandboxView() {
+  const endpoint = endpointById(state.sandboxEndpoint);
+  const files = endpointFiles[endpoint.id] || [];
+  const verdictBadge = sample => sample.status === "Complete" ? badge(sample.verdict) : sample.status === "Failed" ? badge("Failed") : `<span class="badge low">${escapeHtml(sample.status)}…</span>`;
+  const rows = samples.length ? samples.map(sample => `<tr class="clickable" tabindex="0" role="button" data-detail="sample" data-id="${sample.id}" aria-label="View sandbox report for ${escapeHtml(fileName(sample.path))}"><td><span class="cell-primary">${escapeHtml(fileName(sample.path))}</span><span class="cell-secondary">${sample.id} · ${sample.sha256.slice(0, 12)}…</span></td><td>${escapeHtml(endpointById(sample.endpoint).name)}</td><td>${verdictBadge(sample)}</td><td>${sample.status === "Complete" ? `<span class="score score-${sample.verdict.toLowerCase()}">${sample.score}/100</span>` : "—"}</td><td>${formatTime(sample.submitted)}</td></tr>`).join("") : `<tr><td colspan="5">${empty("No files have been submitted yet.")}</td></tr>`;
+  const complete = samples.filter(sample => sample.status === "Complete");
+  return `${heading("Threat analysis", "Malware sandbox", "Pull a file from any endpoint and detonate it in an isolated analysis environment.")}
+    <div class="info-callout sandbox-banner">${icon("lock")} Dummy page. File retrieval and detonation are simulated with fictional results; no file is copied from any device and nothing is executed.</div>
+    <div class="metrics compact-metrics">${metric("Submissions", samples.length, "Files sent to sandbox", "file")}${metric("Malicious", complete.filter(item => item.verdict === "Malicious").length, `<span class="bad">Confirmed threats</span>`, "alert")}${metric("Suspicious", complete.filter(item => item.verdict === "Suspicious").length, `<span class="warning">Needs review</span>`, "search")}${metric("In progress", samples.filter(item => item.status !== "Complete" && item.status !== "Failed").length, "Retrieving or analyzing", "clock")}</div>
+    ${section("Retrieve file from endpoint", "Choose an endpoint and file path to pull into the sandbox")}
+    <div class="panel"><form class="sandbox-form" id="sandbox-form">
+      <label class="field"><span>Endpoint</span><select class="select" id="sandbox-endpoint">${endpoints.map(item => `<option value="${item.id}"${item.id === endpoint.id ? " selected" : ""}>${escapeHtml(item.name)} — ${escapeHtml(item.status)}</option>`).join("")}</select></label>
+      <label class="field field-grow"><span>File path</span><input class="text-input" id="sandbox-path" autocomplete="off" placeholder="${endpoint.os.startsWith("Windows") ? "C:\\path\\to\\file.exe" : "/path/to/file"}" value="${escapeHtml(state.sandboxPath)}"></label>
+      <button class="button primary" type="submit">${icon("download")} Pull &amp; analyze (simulated)</button>
+    </form>
+    <div class="suggested"><span>Suggested files on ${escapeHtml(endpoint.name)}:</span>${files.map(path => `<button type="button" class="chip" data-suggest="${escapeHtml(path)}">${icon("file")}${escapeHtml(path)}</button>`).join("") || "<em>None</em>"}</div></div>
+    ${section("Analysis queue", "Click a submission to view its report")}
+    <div class="panel"><div class="table-wrap"><table><thead><tr><th>File</th><th>Source endpoint</th><th>Verdict</th><th>Threat score</th><th>Submitted</th></tr></thead><tbody>${rows}</tbody></table></div><div class="table-footer"><span>${samples.length} submissions</span><span>Fictional analysis results</span></div></div>`;
+}
 function settingsView() {
   const setting = (key, title, description) => `<div class="setting-row"><div><strong>${title}</strong><p>${description}</p></div><button class="toggle" type="button" role="switch" aria-checked="${settings[key]}" aria-label="${title} (simulated)" data-setting="${key}"><span></span></button></div>`;
   return `${heading("Workspace configuration", "Settings", "Manage your workspace preferences and notification settings.")}
@@ -187,7 +241,7 @@ function route() {
 function render() {
   referenceTime = Date.now();
   const current = route();
-  const titles = { overview: "Overview", endpoints: "Endpoints", alerts: "Alerts", policies: "Policies", settings: "Settings" };
+  const titles = { overview: "Overview", endpoints: "Endpoints", alerts: "Alerts", policies: "Policies", sandbox: "Malware sandbox", settings: "Settings" };
   document.title = `October — ${titles[current]}`;
   document.querySelector("#breadcrumb-current").textContent = titles[current];
   document.querySelectorAll("[data-route]").forEach(element => {
@@ -197,9 +251,21 @@ function render() {
     else element.removeAttribute("aria-current");
   });
   document.querySelector("#nav-alert-count").textContent = alerts.filter(alert => alert.status !== "Resolved").length;
-  main.innerHTML = ({ overview, endpoints: endpointsView, alerts: alertsView, policies: policiesView, settings: settingsView })[current]();
+  main.innerHTML = ({ overview, endpoints: endpointsView, alerts: alertsView, policies: policiesView, sandbox: sandboxView, settings: settingsView })[current]();
 }
 function details(type, id) {
+  if (type === "sample") {
+    const sample = samples.find(item => item.id === id);
+    if (!sample) return "";
+    const list = items => items.length ? `<ul class="report-list">${items.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : "<p>None observed.</p>";
+    const done = sample.status === "Complete";
+    const body = sample.status === "Failed"
+      ? `<p>${escapeHtml(sample.error)}</p>`
+      : done
+        ? `<div class="score-meter"><div class="score-meter-fill score-${sample.verdict.toLowerCase()}" style="width:${sample.score}%"></div></div><p>Threat score ${sample.score}/100 · Family: ${escapeHtml(sample.family)}</p><h3>Observed behaviors</h3>${list(sample.behaviors)}<h3>Network indicators</h3>${list(sample.network)}<h3>MITRE ATT&amp;CK techniques</h3>${list(sample.techniques)}`
+        : `<p>${sample.status === "Retrieving" ? "Pulling file from endpoint…" : "Detonating in isolated sandbox VM…"}</p><div class="score-meter"><div class="score-meter-fill progress" style="width:${sample.status === "Retrieving" ? 30 : 70}%"></div></div>`;
+    return `<div class="drawer-head"><div><p class="eyebrow">Sandbox report · ${sample.id}</p><h2 id="drawer-title">${escapeHtml(fileName(sample.path))}</h2></div><button class="icon-button" data-close-drawer aria-label="Close details">${icon("close")}</button></div><div class="drawer-body">${done ? badge(sample.verdict) : badge(sample.status)}${body}<h3>File information</h3><dl class="detail-list"><div><dt>Source endpoint</dt><dd>${escapeHtml(endpointById(sample.endpoint).name)}</dd></div><div><dt>Path</dt><dd>${escapeHtml(sample.path)}</dd></div><div><dt>Size</dt><dd>${sample.size}</dd></div><div><dt>SHA-256</dt><dd class="mono">${sample.sha256}</dd></div><div><dt>Submitted</dt><dd>${formatTime(sample.submitted)}</dd></div></dl><div class="info-callout drawer-note">Dummy report. Results are fictional and no file was retrieved or executed.</div></div>`;
+  }
   if (type === "endpoint") {
     const endpoint = endpointById(id);
     if (!endpoint) return "";
@@ -236,6 +302,49 @@ function closeDrawer() {
 function recordActivity(text, detail, iconName) {
   activities.unshift({ time: Date.now(), text, detail, icon: iconName });
 }
+function refreshPreservingFocus() {
+  const active = document.activeElement;
+  const inDrawer = active && overlay.contains(active);
+  const id = active && main.contains(active) ? active.id : null;
+  const caret = id && active.selectionStart != null ? active.selectionStart : null;
+  render();
+  refreshDrawer();
+  if (inDrawer) overlay.querySelector("[data-close-drawer]")?.focus();
+  if (id && document.getElementById(id)) {
+    const element = document.getElementById(id);
+    element.focus();
+    if (caret != null) element.setSelectionRange(caret, caret);
+  }
+}
+function submitSample() {
+  const path = state.sandboxPath.trim();
+  if (!path) { showToast("Enter or choose a file path to pull."); document.getElementById("sandbox-path").focus(); return; }
+  const endpoint = endpointById(state.sandboxEndpoint);
+  sampleCounter++;
+  const sample = { id: `SBX-${String(sampleCounter).padStart(4, "0")}`, endpoint: endpoint.id, path, status: "Retrieving", submitted: Date.now(), sha256: fakeHash(path), size: `${(fakeHash(path).charCodeAt(0) % 9) + 1}.${fakeHash(path).charCodeAt(3) % 10} MB` };
+  samples.unshift(sample);
+  state.sandboxPath = "";
+  recordActivity("File pull requested (simulated)", `${fileName(path)} · ${endpoint.name}`, "download");
+  showToast(`${sample.id}: retrieving ${fileName(path)} from ${endpoint.name} (simulated).`);
+  render();
+  setTimeout(() => {
+    if (endpoint.status === "Offline") {
+      Object.assign(sample, { status: "Failed", error: "Endpoint is offline. The file could not be retrieved (simulated)." });
+      showToast(`${sample.id}: retrieval failed — ${endpoint.name} is offline.`);
+    } else {
+      sample.status = "Analyzing";
+    }
+    if (route() === "sandbox") refreshPreservingFocus();
+    if (sample.status === "Failed") return;
+    setTimeout(() => {
+      Object.assign(sample, { status: "Complete" }, sampleProfiles[fileName(path)] || cleanProfile);
+      recordActivity(`Sandbox verdict: ${sample.verdict} (simulated)`, `${fileName(path)} · ${sample.id}`, "flask");
+      showToast(`${sample.id}: analysis complete — ${sample.verdict}.`);
+      if (route() === "sandbox") refreshPreservingFocus();
+      else refreshDrawer();
+    }, 2200);
+  }, 1500);
+}
 function updateSearch(element, key) {
   const selectionStart = element.selectionStart;
   state[key] = element.value;
@@ -248,11 +357,16 @@ function updateSearch(element, key) {
 document.addEventListener("input", event => {
   if (event.target.id === "endpoint-search") updateSearch(event.target, "endpointSearch");
   if (event.target.id === "alert-search") updateSearch(event.target, "alertSearch");
+  if (event.target.id === "sandbox-path") state.sandboxPath = event.target.value;
+});
+document.addEventListener("submit", event => {
+  if (event.target.id === "sandbox-form") { event.preventDefault(); submitSample(); }
 });
 document.addEventListener("change", event => {
-  const keys = { "time-range": "range", "endpoint-status": "endpointStatus", "endpoint-os": "endpointOs", "alert-severity": "alertSeverity", "alert-status": "alertStatus" };
+  const keys = { "time-range": "range", "endpoint-status": "endpointStatus", "endpoint-os": "endpointOs", "alert-severity": "alertSeverity", "alert-status": "alertStatus", "sandbox-endpoint": "sandboxEndpoint" };
   const key = keys[event.target.id];
   if (key) {
+    if (key === "sandboxEndpoint") state.sandboxPath = "";
     state[key] = event.target.value;
     render();
     document.getElementById(event.target.id).focus();
@@ -272,6 +386,14 @@ document.addEventListener("click", event => {
   }
   const row = event.target.closest("[data-detail]");
   if (row) { openDrawer(row.dataset.detail, row.dataset.id); return; }
+  const suggestion = event.target.closest("[data-suggest]");
+  if (suggestion) {
+    state.sandboxPath = suggestion.dataset.suggest;
+    const input = document.getElementById("sandbox-path");
+    input.value = state.sandboxPath;
+    input.focus();
+    return;
+  }
   if (event.target.closest("[data-close-drawer]") || event.target.classList.contains("scrim")) { closeDrawer(); return; }
   const policyButton = event.target.closest("[data-policy]");
   if (policyButton) {

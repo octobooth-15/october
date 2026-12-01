@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0d1117">
   <title>October — Security overview</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='6' y='6' width='20' height='20' rx='5' transform='rotate(45 16 16)' fill='none' stroke='%239ab9e5' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%239ab9e5' stroke-width='5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
 </head>
@@ -28,11 +28,14 @@
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7l-4-4Z"/><path d="M14 3v4h4"/></symbol>
   </svg>
 
   <div class="app">
     <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#overview" aria-label="October home"><span class="brand-mark"><span></span></span><span>october<span class="brand-period">.</span></span><span class="brand-tag">SECURITY</span></a>
+      <a class="brand" href="#overview" aria-label="October home"><span class="brand-mark" aria-hidden="true"></span><span>october<span class="brand-period">.</span></span><span class="brand-tag">SECURITY</span></a>
       <div class="workspace-label">WORKSPACE</div>
       <button class="workspace-switch" type="button" aria-label="Current workspace: Acme Corporation"><span class="workspace-avatar">A</span><span class="workspace-name">Acme Corporation<small>Enterprise workspace</small></span><svg class="icon"><use href="#i-down"/></svg></button>
       <div class="nav-label">PLATFORM</div>
@@ -41,6 +44,7 @@
         <a href="#endpoints" data-route="endpoints"><svg class="icon"><use href="#i-monitor"/></svg>Endpoints</a>
         <a href="#alerts" data-route="alerts"><svg class="icon"><use href="#i-bell"/></svg>Alerts <span class="nav-count" id="nav-alert-count"></span></a>
         <a href="#policies" data-route="policies"><svg class="icon"><use href="#i-shield"/></svg>Policies</a>
+        <a href="#sandbox" data-route="sandbox"><svg class="icon"><use href="#i-flask"/></svg>Malware sandbox</a>
       </nav>
       <div class="nav-label manage-label">MANAGE</div>
       <nav class="navigation" aria-label="Management navigation">

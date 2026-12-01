@@ -6,7 +6,9 @@ October is a fictional endpoint security product. This repository contains **onl
 
 Open `index.html` directly in a modern browser. Alternatively, from this directory run `python3 -m http.server 8000` and visit `http://localhost:8000`.
 
-The prototype includes an overview with time-range-filtered alert activity, endpoint inventory and details, an alert queue and details, policy controls, and workspace settings. Search, filters, navigation, and response actions operate on fictional in-memory data. Actions are explicitly simulated; changes reset when the page is refreshed or closed.
+The prototype includes an overview with time-range-filtered alert activity, endpoint inventory and details, an alert queue and details, policy controls, a malware sandbox dummy page, and workspace settings. Search, filters, navigation, and response actions operate on fictional in-memory data. Actions are explicitly simulated; changes reset when the page is refreshed or closed.
+
+The **Malware sandbox** tab lets you pick any endpoint and file path (or a suggested file), "pull" it, and watch a simulated retrieval → detonation → report flow with a verdict, threat score, behaviors, network indicators, and MITRE ATT&CK techniques. Offline endpoints fail retrieval. No file is copied from any device and nothing is executed; all results are fictional.
 
 There is no desktop client, detection engine, authentication, backend API, real monitoring, notification delivery, or device command functionality. The interface does not connect to real endpoints or security services.
 
