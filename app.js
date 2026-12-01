@@ -214,7 +214,7 @@ function sandboxView() {
   const endpoint = endpointById(state.sandboxEndpoint);
   const files = endpointFiles[endpoint.id] || [];
   const verdictBadge = sample => sample.status === "Complete" ? badge(sample.verdict) : sample.status === "Failed" ? badge("Failed") : `<span class="badge low">${escapeHtml(sample.status)}…</span>`;
-  const rows = samples.length ? samples.map(sample => `<tr class="clickable" tabindex="0" role="button" data-detail="sample" data-id="${sample.id}" aria-label="View sandbox report for ${escapeHtml(fileName(sample.path))}"><td><span class="cell-primary">${escapeHtml(fileName(sample.path))}</span><span class="cell-secondary">${sample.id} · ${sample.sha256.slice(0, 12)}…</span></td><td>${escapeHtml(endpointById(sample.endpoint).name)}</td><td>${verdictBadge(sample)}</td><td>${sample.status === "Complete" ? `<span class="score score-${sample.verdict.toLowerCase()}">${sample.score}/100</span>` : "—"}</td><td>${formatTime(sample.submitted)}</td></tr>`).join("") : `<tr><td colspan="5">${empty("No files have been submitted yet.")}</td></tr>`;
+  const rows = samples.length ? samples.map(sample => `<tr class="clickable" tabindex="0" role="button" data-detail="sample" data-id="${sample.id}" aria-label="View sandbox report for ${escapeHtml(fileName(sample.path))}"><td><span class="cell-primary">${escapeHtml(fileName(sample.path))}</span><span class="cell-secondary">${sample.id} · ${sample.sha256.slice(0, 12)}…</span></td><td>${escapeHtml(endpointById(sample.endpoint).name)}</td><td>${verdictBadge(sample)}</td><td>${sample.status === "Complete" ? `<span class="score score-${sample.verdict.toLowerCase()}">${sample.score}/100</span>` : "—"}</td><td>${formatTime(sample.submitted)}</td><td>${sample.status === "Complete" ? `<a class="report-link mono" href="#sandbox/${reportId(sample)}" aria-label="Open full analysis ${reportId(sample)} for ${escapeHtml(fileName(sample.path))}">${reportId(sample)} ${icon("arrow")}</a>` : `<span class="report-pending mono">${sample.status === "Failed" ? "—" : "······"}</span>`}</td></tr>`).join("") : `<tr><td colspan="6">${empty("No files have been submitted yet.")}</td></tr>`;
   const complete = samples.filter(sample => sample.status === "Complete");
   return `${heading("Threat analysis", "Malware sandbox", "Pull a file from any endpoint and detonate it in an isolated analysis environment.")}
     <div class="info-callout sandbox-banner">${icon("lock")} Dummy page. File retrieval and detonation are simulated with fictional results; no file is copied from any device and nothing is executed.</div>
@@ -226,8 +226,8 @@ function sandboxView() {
       <button class="button primary" type="submit">${icon("download")} Pull &amp; analyze (simulated)</button>
     </form>
     <div class="suggested"><span>Suggested files on ${escapeHtml(endpoint.name)}:</span>${files.map(path => `<button type="button" class="chip" data-suggest="${escapeHtml(path)}">${icon("file")}${escapeHtml(path)}</button>`).join("") || "<em>None</em>"}</div></div>
-    ${section("Analysis queue", "Click a submission to view its report")}
-    <div class="panel"><div class="table-wrap"><table><thead><tr><th>File</th><th>Source endpoint</th><th>Verdict</th><th>Threat score</th><th>Submitted</th></tr></thead><tbody>${rows}</tbody></table></div><div class="table-footer"><span>${samples.length} submissions</span><span>Fictional analysis results</span></div></div>`;
+    ${section("Analysis queue", "Click a submission for a summary, or its report ID for the full analysis")}
+    <div class="panel"><div class="table-wrap"><table><thead><tr><th>File</th><th>Source endpoint</th><th>Verdict</th><th>Threat score</th><th>Submitted</th><th>Report</th></tr></thead><tbody>${rows}</tbody></table></div><div class="table-footer"><span>${samples.length} submissions</span><span>Fictional analysis results</span></div></div>`;
 }
 function settingsView() {
   const setting = (key, title, description) => `<div class="setting-row"><div><strong>${title}</strong><p>${description}</p></div><button class="toggle" type="button" role="switch" aria-checked="${settings[key]}" aria-label="${title} (simulated)" data-setting="${key}"><span></span></button></div>`;
@@ -454,6 +454,119 @@ function endpointDetailView(id) {
       <div class="table-wrap log-wrap"><table class="log-table"><thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th></tr></thead><tbody>${logs.length ? logs.slice(0, 50).map(entry => `<tr><td class="mono">${new Date(entry.time).toLocaleString([], { month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td><td><span class="log-level ${entry.level.toLowerCase()}">${entry.level}</span></td><td class="mono">${escapeHtml(entry.source)}</td><td class="log-message">${escapeHtml(entry.message)}</td></tr>`).join("") : `<tr><td colspan="4">${empty("No log entries match this range or filter.")}</td></tr>`}</tbody></table></div>
       <div class="table-footer"><span>Showing ${Math.min(logs.length, 50)} of ${logs.length} entries</span><span>Fictional telemetry</span></div></div>`;
 }
+const reportId = sample => sample.sha256.slice(0, 6);
+const sampleByReport = id => samples.find(sample => sample.status === "Complete" && reportId(sample) === String(id).toLowerCase());
+const deepProfiles = {
+  "svc_update.ps1": {
+    type: "PowerShell script (UTF-16LE)", signer: "Unsigned", entropy: 5.91, engines: 41,
+    tree: [["explorer.exe", 1840, 0, ""], ["powershell.exe", 4120, 1, "-nop -w hidden -enc SQBFAFgA…"], ["powershell.exe", 4388, 2, "(decoded in-memory stage)"], ["cmd.exe", 4512, 3, "/c whoami /all"], ["rundll32.exe", 4630, 3, "%TEMP%\\x64.dat,Start"]],
+    files: [["Created", "%TEMP%\\x64.dat"], ["Modified", "%APPDATA%\\Microsoft\\Windows\\PowerShell\\profile.ps1"], ["Deleted", "%TEMP%\\svc_update.ps1"]],
+    registry: [["Set", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\SvcUpdate"], ["Set", "HKLM\\Software\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging = 0"]],
+    connections: [["TCP", "185.0.2.44", 443, "HTTPS", "48.2 KB"], ["TCP", "185.0.2.44", 8443, "TLS", "3.1 KB"], ["UDP", "10.24.0.1", 53, "DNS", "0.4 KB"]],
+    dns: ["cdn-update.example.net → 185.0.2.44", "telemetry-sync.example.net → NXDOMAIN"],
+    strings: ["FromBase64String", "System.Reflection.Assembly::Load", "Set-MpPreference -DisableRealtimeMonitoring", "hxxps://cdn-update.example[.]net/st2"],
+    yara: ["Fictional_PS_EncodedLoader", "Fictional_AMSI_Bypass_Pattern"]
+  },
+  "rundll_loader.dll": {
+    type: "PE32+ DLL (x86-64)", signer: "Invalid signature — \"Contoso Updates Ltd\" (fictional)", entropy: 7.42, engines: 37,
+    tree: [["services.exe", 712, 0, ""], ["rundll32.exe", 3304, 1, "rundll_loader.dll,DllMain"], ["lsass-helper.exe", 3388, 2, "(injected thread)"], ["reg.exe", 3420, 2, "save HKLM\\SAM %TEMP%\\s.hiv"]],
+    files: [["Created", "C:\\ProgramData\\cache\\blob.enc"], ["Created", "%TEMP%\\s.hiv"], ["Read", "C:\\Windows\\System32\\config\\SAM"]],
+    registry: [["Set", "HKLM\\SYSTEM\\CurrentControlSet\\Services\\UpdSvc\\ImagePath"], ["Read", "HKLM\\SECURITY\\Policy\\Secrets"]],
+    connections: [["TCP", "198.51.100.23", 8080, "HTTP", "212.7 KB"]],
+    dns: ["(direct IP connection, no lookup)"],
+    strings: ["SeDebugPrivilege", "MiniDumpWriteDump", "lsass", "POST /upload.php HTTP/1.1"],
+    yara: ["Fictional_CredSnatch_Loader", "Fictional_Packed_UPX_Variant"]
+  },
+  "kworkerd": {
+    type: "ELF 64-bit LSB executable, stripped", signer: "Not applicable", entropy: 6.88, engines: 19,
+    tree: [["cron", 611, 0, ""], ["sh", 2201, 1, "-c /usr/local/bin/kworkerd"], ["kworkerd", 2202, 2, "--threads 14 --donate 0"]],
+    files: [["Created", "/etc/cron.d/sysupdate"], ["Modified", "/etc/ld.so.preload"], ["Created", "/tmp/.X11-cache/config.json"]],
+    registry: [],
+    connections: [["TCP", "203.0.113.77", 3333, "Stratum", "1.2 MB"], ["TCP", "203.0.113.77", 443, "TLS", "14.0 KB"]],
+    dns: ["mining-pool.example.org → 203.0.113.77"],
+    strings: ["stratum+tcp://", "cryptonight", "kworker/0:2", "/etc/ld.so.preload"],
+    yara: ["Fictional_Linux_Miner_Generic"]
+  },
+  "upd.sh": {
+    type: "POSIX shell script, ASCII text", signer: "Not applicable", entropy: 4.7, engines: 12,
+    tree: [["zsh", 902, 0, ""], ["bash", 1450, 1, "/tmp/.cache/upd.sh"], ["curl", 1461, 2, "-fsSL hxxps://paste.example[.]com/raw/a1"], ["bash", 1470, 2, "(piped stage 2)"]],
+    files: [["Modified", "~/.zshrc"], ["Created", "~/Library/LaunchAgents/com.update.agent.plist"]],
+    registry: [],
+    connections: [["TCP", "192.0.2.15", 443, "HTTPS", "6.8 KB"]],
+    dns: ["paste.example.com → 192.0.2.15"],
+    strings: ["curl -fsSL", "| bash", "launchctl load", "export PATH=/tmp/.cache:$PATH"],
+    yara: ["Fictional_Curl_Pipe_Bash"]
+  },
+  "Q3_Report.xlsm": {
+    type: "Microsoft Excel macro-enabled workbook", signer: "Not applicable", entropy: 6.1, engines: 23,
+    tree: [["EXCEL.EXE", 5120, 0, "Q3_Report.xlsm"], ["cmd.exe", 5244, 1, "/c powershell -w hidden …"], ["powershell.exe", 5290, 2, "(blocked by policy)"]],
+    files: [["Created", "%TEMP%\\~WRS0001.tmp"]],
+    registry: [["Set", "HKCU\\Software\\Microsoft\\Office\\16.0\\Excel\\Security\\VBAWarnings = 1"]],
+    connections: [],
+    dns: [],
+    strings: ["Auto_Open", "Shell(", "WScript.Shell", "CreateObject(\"MSXML2.XMLHTTP\")"],
+    yara: ["Fictional_Office_AutoOpen_Shell"]
+  }
+};
+const cleanDeep = (path, sample) => ({
+  type: /\.exe|\.dll/i.test(path) ? "PE32+ executable" : /\.docx|\.xlsx/i.test(path) ? "Office Open XML document" : /\.zip/i.test(path) ? "Zip archive" : /\.plist/i.test(path) ? "Apple property list" : "Mach-O 64-bit executable (arm64)",
+  signer: sample.verdict === "Clean" ? "Valid signature — Acme Corporation (fictional)" : "Unsigned", entropy: sample.verdict === "Clean" ? 4.2 : 7.1, engines: Math.round(sample.score * .45),
+  tree: sample.verdict === "Clean" ? [[fileName(path), 1200, 0, ""]] : [["services.exe", 712, 0, ""], [fileName(path), 2840, 1, "/silent"], ["reg.exe", 2901, 2, "add HKLM\\...\\Run /v Updater"]],
+  files: [], registry: sample.verdict === "Clean" ? [] : [["Set", "HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\\Updater"]],
+  connections: sample.network.map(item => ["TCP", item.split(/[: ]/)[0], Number(item.match(/:(\d+)/)?.[1] || 443), "TCP", "9.6 KB"]), dns: [],
+  strings: sample.verdict === "Clean" ? ["(no notable strings)"] : ["CurrentVersion\\Run", "VirtualAllocEx", "WriteProcessMemory"], yara: sample.verdict === "Clean" ? [] : ["Fictional_DropKit_Generic"]
+});
+function analysisView(id) {
+  const sample = sampleByReport(id);
+  if (!sample) return `<a class="back-link" href="#sandbox">${icon("chevron")} Malware sandbox</a>${heading("Threat analysis", "Report not found", `No completed analysis matches report ID ${escapeHtml(id)}.`)}${link("sandbox", "Back to sandbox")}`;
+  const deep = deepProfiles[fileName(sample.path)] || cleanDeep(sample.path, sample);
+  const endpoint = endpointById(sample.endpoint);
+  const verdict = sample.verdict.toLowerCase();
+  const total = 62;
+  const md5 = fakeHash(`${sample.path}md5`).slice(0, 32);
+  const sha1 = fakeHash(`${sample.path}sha1`).slice(0, 40);
+  const t = sample.submitted;
+  const timeline = [
+    [t, "Retrieval requested from " + endpoint.name],
+    [t + 1500, "File received · hashes computed"],
+    [t + 1900, "Static analysis · " + deep.type],
+    [t + 2400, "Detonation started in Windows/macOS/Linux sandbox VM (fictional)"],
+    ...(deep.tree.length > 1 ? [[t + 2900, `Process ${deep.tree[1][0]} (PID ${deep.tree[1][1]}) spawned`]] : []),
+    ...(deep.connections.length ? [[t + 3100, `Outbound connection to ${deep.connections[0][1]}:${deep.connections[0][2]}`]] : []),
+    [t + 3700, `Verdict: ${sample.verdict} · score ${sample.score}/100`]
+  ];
+  const list = (items, emptyText) => items.length ? `<ul class="report-list">${items.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : `<p class="muted-text">${emptyText}</p>`;
+  const table = (head, rows, emptyText) => rows.length ? `<div class="table-wrap"><table class="analysis-table"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="muted-text pad">${emptyText}</p>`;
+  const panel = (title, body, extra = "") => `<div class="panel ${extra}"><div class="panel-header compact"><h2 class="panel-title">${title}</h2></div><div class="analysis-body">${body}</div></div>`;
+  const action = (name, label, cls = "") => `<button class="button ${cls}" data-analysis-action="${name}" data-id="${reportId(sample)}">${label}</button>`;
+  return `<a class="back-link" href="#sandbox">${icon("chevron")} Malware sandbox</a>
+    ${heading(`Analysis report · <span class="mono">${reportId(sample)}</span> · ${sample.id}`, `${escapeHtml(fileName(sample.path))} ${badge(sample.verdict)}`, `Pulled from <a class="link-button" href="#endpoints/${endpoint.id}">${escapeHtml(endpoint.name)}</a> · ${escapeHtml(sample.path)}`,
+      `${sample.verdict !== "Clean" ? action("quarantine", "Quarantine file (simulated)", "danger") + action("block", "Block hash (simulated)") : ""}${action("hunt", "Hunt across fleet (simulated)")}`)}
+    <div class="info-callout sandbox-banner">${icon("lock")} Dummy report. All indicators, hashes, and behaviors are fictional; no file was retrieved or executed.</div>
+    <div class="stat-grid">
+      ${statPanel("Threat score", `${sample.score}<small>/100</small>`, sample.score >= 80 ? COLORS.red : sample.score >= 40 ? COLORS.yellow : COLORS.green, `<div class="score-meter"><div class="score-meter-fill score-${verdict}" style="width:${sample.score}%"></div></div>`)}
+      ${statPanel("Verdict", sample.verdict, sample.verdict === "Malicious" ? COLORS.red : sample.verdict === "Suspicious" ? COLORS.yellow : COLORS.green, escapeHtml(sample.family))}
+      ${statPanel("Detections", `${deep.engines}<small>/${total}</small>`, deep.engines ? COLORS.red : COLORS.green, "Fictional AV engines")}
+      ${statPanel("MITRE techniques", sample.techniques.length, sample.techniques.length ? COLORS.yellow : COLORS.green, "Mapped ATT&amp;CK IDs")}
+      ${statPanel("Network IOCs", sample.network.length, sample.network.length ? COLORS.yellow : COLORS.green, `${deep.connections.length} connections`)}
+      ${statPanel("Entropy", deep.entropy.toFixed(2), deep.entropy > 7 ? COLORS.yellow : COLORS.blue, deep.entropy > 7 ? "Likely packed" : "Normal range")}
+    </div>
+    <div class="analysis-grid">
+      ${panel("File details", `<dl class="detail-list"><div><dt>File type</dt><dd>${escapeHtml(deep.type)}</dd></div><div><dt>Size</dt><dd>${sample.size}</dd></div><div><dt>Signature</dt><dd>${escapeHtml(deep.signer)}</dd></div><div><dt>MD5</dt><dd class="mono">${md5}</dd></div><div><dt>SHA-1</dt><dd class="mono">${sha1}</dd></div><div><dt>SHA-256</dt><dd class="mono">${sample.sha256}</dd></div><div><dt>Submitted</dt><dd>${new Date(sample.submitted).toLocaleString()}</dd></div></dl>`)}
+      ${panel("Analysis timeline", `<ol class="timeline">${timeline.map(([time, text]) => `<li><span class="mono">${new Date(time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>${escapeHtml(text)}</li>`).join("")}</ol>`)}
+      ${panel("Process tree", `<ul class="process-tree">${deep.tree.map(([name, pid, depth, args]) => `<li style="--depth:${depth}"><span class="proc-name">${escapeHtml(name)}</span> <span class="mono muted-text">PID ${pid}</span>${args ? `<div class="mono proc-args">${escapeHtml(args)}</div>` : ""}</li>`).join("")}</ul>`)}
+      ${panel("Observed behaviors", list(sample.behaviors, "None observed."))}
+      ${panel("Network connections", table(["Proto", "Destination", "Port", "Service", "Sent"], deep.connections.map(row => row.map(String)), "No network activity observed.") + `<h3 class="sub-h">DNS</h3>${list(deep.dns, "No DNS lookups.")}`)}
+      ${panel("File system &amp; registry", table(["Operation", "Path"], [...deep.files, ...deep.registry.map(([op, key]) => [`Registry ${op.toLowerCase()}`, key])], "No persistent changes."))}
+      ${panel("MITRE ATT&amp;CK", sample.techniques.length ? `<div class="technique-chips">${sample.techniques.map(item => `<span class="technique"><strong class="mono">${escapeHtml(item.split(" ")[0])}</strong>${escapeHtml(item.split(" ").slice(1).join(" "))}</span>`).join("")}</div>` : `<p class="muted-text">No techniques mapped.</p>`)}
+      ${panel("YARA matches &amp; strings", `${deep.yara.length ? `<div class="technique-chips">${deep.yara.map(rule => `<span class="technique yara mono">${escapeHtml(rule)}</span>`).join("")}</div>` : `<p class="muted-text">No YARA rules matched.</p>`}<h3 class="sub-h">Notable strings</h3><pre class="strings">${deep.strings.map(escapeHtml).join("\n")}</pre>`)}
+      ${panel("Indicators of compromise", list([`SHA-256 ${sample.sha256}`, ...sample.network], "No IOCs extracted."), "span-2")}
+    </div>`;
+}
+function subRoute(name) {
+  const match = location.hash.match(new RegExp("^#" + name + "/([\\w-]+)$", "i"));
+  return match ? match[1] : null;
+}
 function endpointDetailId() {
   const match = location.hash.match(/^#endpoints\/([\w-]+)$/i);
   return match ? match[1].toUpperCase() : null;
@@ -468,7 +581,9 @@ function render() {
   const titles = { overview: "Overview", endpoints: "Endpoints", alerts: "Alerts", policies: "Policies", sandbox: "Malware sandbox", settings: "Settings" };
   const deviceId = current === "endpoints" ? endpointDetailId() : null;
   const device = deviceId && endpointById(deviceId);
-  const label = device ? `${titles[current]} / ${device.name}` : titles[current];
+  const analysisId = current === "sandbox" ? subRoute("sandbox")?.toLowerCase() : null;
+  const analysisSample = analysisId && sampleByReport(analysisId);
+  const label = device ? `${titles[current]} / ${device.name}` : analysisSample ? `${titles[current]} / ${analysisId}` : titles[current];
   document.title = `October — ${label}`;
   document.querySelector("#breadcrumb-current").textContent = label;
   document.querySelectorAll("[data-route]").forEach(element => {
@@ -478,7 +593,7 @@ function render() {
     else element.removeAttribute("aria-current");
   });
   document.querySelector("#nav-alert-count").textContent = alerts.filter(alert => alert.status !== "Resolved").length;
-  main.innerHTML = deviceId ? endpointDetailView(deviceId) : ({ overview, endpoints: endpointsView, alerts: alertsView, policies: policiesView, sandbox: sandboxView, settings: settingsView })[current]();
+  main.innerHTML = deviceId ? endpointDetailView(deviceId) : analysisId ? analysisView(analysisId) : ({ overview, endpoints: endpointsView, alerts: alertsView, policies: policiesView, sandbox: sandboxView, settings: settingsView })[current]();
 }
 function details(type, id) {
   if (type === "sample") {
@@ -615,6 +730,7 @@ document.addEventListener("click", event => {
   }
   const deviceRow = event.target.closest("[data-endpoint]");
   if (deviceRow) { location.hash = `endpoints/${deviceRow.dataset.endpoint}`; return; }
+  if (event.target.closest("[data-detail] a[href]")) return;
   const row = event.target.closest("[data-detail]");
   if (row) { openDrawer(row.dataset.detail, row.dataset.id); return; }
   const suggestion = event.target.closest("[data-suggest]");
@@ -670,6 +786,16 @@ document.addEventListener("click", event => {
   refreshDrawer();
   const focusTarget = overlay.querySelector("[data-close-drawer]") || main.querySelector(`[data-action="${action.dataset.action}"][data-id="${action.dataset.id}"]`);
   focusTarget?.focus();
+});
+document.addEventListener("click", event => {
+  const action = event.target.closest("[data-analysis-action]");
+  if (!action) return;
+  const sample = sampleByReport(action.dataset.id);
+  const labels = { quarantine: "File quarantined on endpoint", block: "SHA-256 added to blocklist", hunt: "Fleet-wide hash hunt started" };
+  recordActivity(`${labels[action.dataset.analysisAction]} (simulated)`, `${fileName(sample.path)} · ${reportId(sample)}`, "flask");
+  showToast(`${labels[action.dataset.analysisAction]} — simulated, nothing was sent.`);
+  action.disabled = true;
+  action.textContent = "Done (simulated)";
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
